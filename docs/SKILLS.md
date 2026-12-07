@@ -25,6 +25,26 @@ reads files the skills write. Each side works without the other.
 | Positioning of big traders | `cot-contrarian-detector` | Save its JSON into `data/skills/cot/`. The Trader tracker shows it next to the setups. |
 | Backtesting | `backtest-expert`, `mt5-robot-tester` | The time machine scores the indicator's own Ready setups from recordings. For Strategy Tester runs of an EA built on these rules, use `mt5-robot-tester`. Use `backtest-expert` to check robustness. |
 
+## day-trader-skill (trader-timemachine and friends)
+
+The install scripts also install the 11 `trader-*` skills from
+[Jakeschincariol/day-trader-skill](https://github.com/Jakeschincariol/day-trader-skill)
+(MIT). I read every script before adding them. They use only the Python
+standard library. Their network calls go to Yahoo Finance, Stooq, SEC and the
+House disclosures site. The only order-placing skill is `trader-broker`, and it
+needs explicit approval for each order.
+
+They are built for **US stocks in the New York session**. For example,
+`trader-timemachine` only accepts stock tickers and 9:30 to 4:00 5-minute bars
+from Yahoo, so it cannot read EURUSD or XAUUSD. Its Monte Carlo method is
+ported into this system instead (`gbsystem/modules/replay_odds.py`). That port
+runs on MT5 M15 bars around the clock, and the Time machine panel shows the
+odds (target first, stop first, neither, average R, verdict) for every Ready
+setup. GB_Bridge supplies the bars when the dashboard asks for them.
+
+You can still use the trader-* skills directly for US stocks or ETFs (for
+example QQQ or GLD).
+
 ## Suggested daily routine in Claude Code
 
 1. Before the session: run `fxmacrodata-calendar` for the week, then save its output to `data/skills/calendar/`.

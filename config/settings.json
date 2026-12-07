@@ -112,7 +112,11 @@
       "enabled": true,
       "record": true,
       "dir": "data/history",
-      "outcome_horizon_hours": 72
+      "outcome_horizon_hours": 72,
+      "replay_odds": true,
+      "odds_tf_min": 15,
+      "odds_replays": 2000,
+      "odds_seed": 19
     }
   }
 }

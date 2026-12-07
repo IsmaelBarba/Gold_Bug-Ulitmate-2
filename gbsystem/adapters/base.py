@@ -19,6 +19,11 @@ class Adapter:
         """Queue an order command for the bridge. Returns the command id."""
         raise RuntimeError(f"{self.name} adapter cannot send orders")
 
+    def bars(self, symbols: list[str]) -> dict[str, list[list[float]]]:
+        """Recent bars (oldest first, [time, o, h, l, c]) for the time machine's odds.
+        May return only some symbols; the rest arrive on a later call."""
+        return {}
+
     def poll_results(self) -> list[dict]:
         """Results the bridge wrote back since the last call."""
         return []

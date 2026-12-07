@@ -175,3 +175,22 @@ class EngineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplayOddsTests(unittest.TestCase):
+    def test_simulate_is_repeatable_and_sane(self):
+        import random as _r
+        from gbsystem.modules.replay_odds import build_pool, simulate
+        rng, bars, c = _r.Random(1), [], 1.1
+        for i in range(3000):
+            o = c
+            c = o * (1 + rng.gauss(0, 0.001))
+            bars.append([i * 900, o, max(o, c) * 1.0003, min(o, c) * 0.9997, c])
+        pool = build_pool(bars, 900)
+        a = simulate(pool, 1.1, 1.095, 1.11, 1, 0, 900, 288, replays=500, seed=19)
+        b = simulate(pool, 1.1, 1.095, 1.11, 1, 0, 900, 288, replays=500, seed=19)
+        self.assertEqual(a, b)
+        self.assertAlmostEqual(a["p_target"] + a["p_stop"] + a["p_neither"], 1.0)
+        self.assertEqual(a["r_at_target"], 2.0)
+        self.assertTrue(a["verdict"])
+        self.assertIsNone(simulate(pool, 1.1, 1.105, 1.11, 1, 0, 900, 288))  # stop above a buy

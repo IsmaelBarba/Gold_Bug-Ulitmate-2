@@ -116,6 +116,29 @@ class DemoAdapter(Adapter):
                        positions=list(self.positions), symbols=specs, deals=list(self.deals))
         return snap, acct, ["Demo data: synthetic prices, no broker connected."]
 
+    def bars(self, symbols):
+        out = {}
+        for sym in symbols:
+            if sym not in SYMBOLS:
+                continue
+            if not hasattr(self, "_bars"):
+                self._bars = {}
+            if sym not in self._bars:
+                rng, (p, d, _) = random.Random(sym), SYMBOLS[sym]
+                now = int(time.time()) // 900 * 900
+                bars, c = [], p
+                for i in range(3000, 0, -1):
+                    t = now - i * 900
+                    if time.gmtime(t).tm_wday >= 5:
+                        continue
+                    o = c
+                    c = o * (1 + rng.gauss(0, 0.0009))
+                    hi, lo = max(o, c) * (1 + abs(rng.gauss(0, 0.0004))), min(o, c) * (1 - abs(rng.gauss(0, 0.0004)))
+                    bars.append([t, round(o, d), round(hi, d), round(lo, d), round(c, d)])
+                self._bars[sym] = bars
+            out[sym] = self._bars[sym]
+        return out
+
     def send_command(self, command: dict) -> str:
         cid = command.get("id") or uuid.uuid4().hex[:12]
         action, sym = command.get("action"), command.get("symbol", "")

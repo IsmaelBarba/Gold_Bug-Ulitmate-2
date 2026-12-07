@@ -28,6 +28,8 @@ input int             InpDealsDays      = 120;          // Closed deals exported
 input ENUM_TIMEFRAMES InpStopTF         = PERIOD_H2;    // Candles exported for the exit planner (indicator: InpRRStopTF)
 input int             InpStopBars       = 10;           // How many of those candles per open symbol
 input string          InpExtraSymbols   = "";           // Also export candles for these symbols (comma list)
+input ENUM_TIMEFRAMES InpReplayTF       = PERIOD_M15;   // Bars for the time machine's odds (dashboard asks per symbol)
+input int             InpReplayBars     = 3000;         // About 6 weeks of M15
 
 CTrade Trade;
 
@@ -36,13 +38,20 @@ int OnInit()
    FolderCreate("gbsys", FILE_COMMON);
    FolderCreate("gbsys\\cmd", FILE_COMMON);
    FolderCreate("gbsys\\results", FILE_COMMON);
+   FolderCreate("gbsys\\bars", FILE_COMMON);
    Trade.SetExpertMagicNumber(InpMagic);
    Trade.SetDeviationInPoints(InpMaxSlippagePts);
    if(!EventSetTimer(MathMax(1, InpTimerSec))) return INIT_FAILED;
    return INIT_SUCCEEDED;
 }
 void OnDeinit(const int reason) { EventKillTimer(); }
-void OnTimer() { ProcessCommands(); ExportAccount(); }
+datetime LastBarsExport = 0;
+void OnTimer()
+{
+   ProcessCommands();
+   ExportAccount();
+   if(TimeCurrent() - LastBarsExport >= 60) { ExportRequestedBars(); LastBarsExport = TimeCurrent(); }
+}
 
 //--- tiny helpers ---------------------------------------------------
 string Esc(const string s)
@@ -246,4 +255,31 @@ void ProcessCommands()
    do { int n = ArraySize(files); ArrayResize(files, n + 1); files[n] = name; } while(FileFindNext(finder, name));
    FileFindClose(finder);
    for(int i = 0; i < ArraySize(files); i++) Execute(files[i]);
+}
+
+// The dashboard lists symbols in gbsys\bars_request.txt; answer with gbsys\bars\<SYM>.csv
+// (time,open,high,low,close; oldest first). Used for the Monte Carlo odds.
+void ExportRequestedBars()
+{
+   int h = FileOpen("gbsys\\bars_request.txt", FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON);
+   if(h == INVALID_HANDLE) return;
+   string line = FileReadString(h);
+   FileClose(h);
+   string list[]; int n = StringSplit(line, ',', list);
+   for(int i = 0; i < n && i < 20; i++)
+   {
+      string sym = list[i]; StringTrimLeft(sym); StringTrimRight(sym);
+      if(sym == "" || !SymbolSelect(sym, true)) continue;
+      MqlRates r[];
+      int got = CopyRates(sym, InpReplayTF, 1, InpReplayBars, r); // closed bars only, oldest first
+      if(got <= 0) continue;
+      int d = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+      string tmp = "gbsys\\bars\\" + sym + ".tmp";
+      int f = FileOpen(tmp, FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
+      if(f == INVALID_HANDLE) continue;
+      for(int k = 0; k < got; k++)
+         FileWriteString(f, IntegerToString((long)r[k].time) + "," + N(r[k].open, d) + "," + N(r[k].high, d) + "," + N(r[k].low, d) + "," + N(r[k].close, d) + "\n");
+      FileClose(f);
+      FileMove(tmp, FILE_COMMON, "gbsys\\bars\\" + sym + ".csv", FILE_COMMON | FILE_REWRITE);
+   }
 }

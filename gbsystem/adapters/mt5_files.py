@@ -82,6 +82,26 @@ class MT5FilesAdapter(Adapter):
         tmp.replace(cmd_dir / f"{cid}.cmd")
         return cid
 
+    def bars(self, symbols):
+        """Ask GB_Bridge for bars (gbsys/bars_request.txt) and read what it wrote (gbsys/bars/<SYM>.csv)."""
+        req = self.dir / "bars_request.txt"
+        wanted = ",".join(sorted(set(symbols)))
+        try:
+            if not req.exists() or req.read_text(errors="replace").strip() != wanted:
+                self.dir.mkdir(parents=True, exist_ok=True)
+                req.write_text(wanted, encoding="ascii", errors="replace")
+        except OSError:
+            pass
+        out = {}
+        for sym in symbols:
+            f = self.dir / "bars" / f"{sym}.csv"
+            try:
+                rows = [line.split(",") for line in f.read_text(errors="replace").splitlines() if line.strip()]
+                out[sym] = [[int(r[0])] + [float(x) for x in r[1:5]] for r in rows if len(r) >= 5]
+            except (OSError, ValueError):
+                continue
+        return out
+
     def poll_results(self) -> list[dict]:
         out = []
         res_dir = self.dir / "results"

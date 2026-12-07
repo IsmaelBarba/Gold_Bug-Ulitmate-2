@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 
 from ..contract import SETUP_CONFIRMED, side_name
 from .base import Module, kv, table
+from .replay_odds import build_pool, simulate
 
 
 def score_setups(records: list[dict], horizon_sec: float) -> list[dict]:
@@ -73,6 +74,7 @@ class TimeMachineModule(Module):
         self.last_sig = None
         self.scored: list[dict] = []
         self.scored_at = 0.0
+        self.odds: dict[str, dict | None] = {}
 
     def record(self, ctx):
         snap = ctx.snapshot
@@ -103,11 +105,38 @@ class TimeMachineModule(Module):
         self.scored = score_setups(records, 3600 * float(self.cfg.get("outcome_horizon_hours", 72)))
         self.scored_at = ctx.now
 
+    def replay_odds(self, ctx) -> list[dict]:
+        """Monte Carlo odds for each current risk ticket (method from the trader-timemachine skill)."""
+        tickets = [t for t in ctx.outputs.get("risk", {}).get("tickets", []) if t.get("entry") and t.get("sl") and t.get("target")]
+        if not tickets or not self.cfg.get("replay_odds", True):
+            return []
+        tf_sec = 60 * int(self.cfg.get("odds_tf_min", 15))
+        bars = ctx.adapter.bars([t["symbol"] for t in tickets])
+        rows = []
+        for t in tickets:
+            if t["id"] not in self.odds and t["symbol"] in bars:
+                horizon = int(3600 * float(self.cfg.get("outcome_horizon_hours", 72)) // tf_sec)
+                self.odds[t["id"]] = simulate(build_pool(bars[t["symbol"]], tf_sec), t["entry"], t["sl"], t["target"], t["side"],
+                                              int(ctx.now), tf_sec, horizon, int(self.cfg.get("odds_replays", 2000)),
+                                              int(self.cfg.get("odds_seed", 19)))
+            mc = self.odds.get(t["id"])
+            if mc:
+                rows.append({"cells": [t["symbol"], side_name(t["side"]), f"{mc['p_target']:.0%}", f"{mc['p_stop']:.0%}",
+                                       f"{mc['p_neither']:.0%}", f"{mc['avg_R']:+.2f}", mc["verdict"]],
+                             "tone": "buy" if "target" in mc["verdict"].split(":")[0] else "sell" if "stop" in mc["verdict"].split(":")[0] else "muted"})
+            else:
+                rows.append({"cells": [t["symbol"], side_name(t["side"]), "-", "-", "-", "-",
+                                       "waiting for bars from GB_Bridge" if t["id"] not in self.odds else "not enough history"], "tone": "muted"})
+        live = {t["id"] for t in tickets}
+        self.odds = {k: v for k, v in self.odds.items() if k in live}
+        return rows
+
     def update(self, ctx):
         if self.cfg.get("record", True):
             self.record(ctx)
         if ctx.now - self.scored_at > 600:
             self.rescore(ctx)
+        odds_rows = self.replay_odds(ctx)
         days = sorted(f.name.split(".")[0] for f in self.dir.glob("*.jsonl.gz")) if self.dir.exists() else []
         done = [s for s in self.scored if s["outcome"] in ("stop", "target", "timeout")]
         wins = [s for s in done if (s["r"] or 0) > 0]
@@ -127,5 +156,7 @@ class TimeMachineModule(Module):
                 ["Average result", f"{avg:+.2f} R" if done else "-"],
                 ["By symbol", sym_text or "-"],
                 ["Replay a day", f"python -m gbsystem --source replay --day {days[-1] if days else 'YYYY-MM-DD'}"]]),
+            table(["Ready now", "Side", "Target 1st", "Stop 1st", "Neither", "Avg R", f"Verdict ({self.cfg.get('odds_replays', 2000)} replays, seed {self.cfg.get('odds_seed', 19)})"],
+                  odds_rows, "No Ready setups to replay"),
             table(["Time UTC", "Symbol", "Side", "Outcome", "R", "Best R", "Worst R"], rows, "No Ready setups recorded yet"),
         ])
