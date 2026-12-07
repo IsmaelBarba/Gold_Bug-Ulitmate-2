@@ -61,7 +61,7 @@ The export code is built into the indicator file, so you need just two files.
 
 | You see | Fix |
 |---|---|
-| "No indicator export at …" | The patched indicator isn't on a chart, or it was compiled without `GBExport.mqh` |
+| "No indicator export at …" | The patched indicator (`_gbsys`) isn't on a chart, or the original v2.40 is attached instead |
 | "No account file at …" | GB_Bridge isn't attached, or MT5 is closed |
 | "Indicator export is N s old" | MT5 is closed or disconnected |
 | Odds say "waiting for bars from GB_Bridge" | Wait about a minute: GB_Bridge exports bars every 60 seconds |

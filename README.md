@@ -11,7 +11,7 @@ shows on one local dashboard.
 ## How it fits together
 
 ```
-MT5  ─ GoldBug_Ultimate_2_v240_gbsys (indicator + GBExport.mqh) ─► gbsys/snapshot.json ─┐
+MT5  ─ GoldBug_Ultimate_2_v240_gbsys (indicator with export built in) ─► gbsys/snapshot.json ─┐
      ─ GB_Bridge (EA): account, positions, deals, H2 candles   ─► gbsys/account.json  ─┤
      ◄─ GB_Bridge executes gbsys/cmd/*.cmd, answers gbsys/results/*.res ◄───────────┐  │
                                                                                  │  ▼
@@ -21,7 +21,7 @@ MT5  ─ GoldBug_Ultimate_2_v240_gbsys (indicator + GBExport.mqh) ─► gbsys/s
 The design keeps changes cheap if the dashboard indicator changes:
 
 * **One data contract** (`gbsystem/contract.py`, schema `gb.snapshot/1`). Only
-  `mql5/Include/GBExport.mqh` knows the indicator's internals. If you change the
+  the export block (source: `mql5/Include/GBExport.mqh`) knows the indicator's internals. If you change the
   indicator, update that one file and nothing else moves.
 * **Adapters** (`gbsystem/adapters/`): live MT5 files, demo data, replay. To use
   another source, add an adapter.
