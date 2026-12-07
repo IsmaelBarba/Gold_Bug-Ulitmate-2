@@ -57,6 +57,7 @@ class Engine:
                     panels[m.key] = m.panel("alert", f"Module error: {exc}", [{"kind": "list", "items": [
                         {"text": line, "tone": "muted"} for line in traceback.format_exc().splitlines()[-4:]]}])
             self._alerts(ctx)
+            ctx.outputs["_panels"] = panels
             self.ctx = ctx
             self.state = {
                 "time": ctx.now, "source": self.adapter.name, "problems": problems,

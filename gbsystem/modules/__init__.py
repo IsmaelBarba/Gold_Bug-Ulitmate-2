@@ -13,10 +13,11 @@ from .news import NewsModule
 from .risk import RiskModule
 from .scanner import ScannerModule
 from .time_machine import TimeMachineModule
+from .tools import ToolsModule
 from .traders import TradersModule
 
 # Order matters: later modules read what earlier ones published.
 REGISTRY = [
     ScannerModule, NewsModule, EntryTimerModule, BudgetModule, AnalystModule,
-    RiskModule, ExitPlannerModule, ExecutionModule, AlertsModule, TradersModule, TimeMachineModule,
+    RiskModule, ExitPlannerModule, ExecutionModule, AlertsModule, TradersModule, TimeMachineModule, ToolsModule,
 ]

@@ -33,6 +33,10 @@
         1
       ],
       [
+        "tools",
+        3
+      ],
+      [
         "scanner",
         3
       ],
@@ -182,6 +186,9 @@
       "odds_tf_min": 15,
       "odds_replays": 2000,
       "odds_seed": 19
+    },
+    "tools": {
+      "enabled": true
     }
   }
 }

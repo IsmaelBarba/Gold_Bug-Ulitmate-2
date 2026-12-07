@@ -34,6 +34,7 @@ const renderers = {
       b.rows.map(r => `<tr class="${esc(r.tone||'')}">${r.cells.map(c => `<td title="${esc(c)}">${esc(c)}</td>`).join('')}${
         r.actions ? `<td>${r.actions.map(a => `<button data-act='${esc(JSON.stringify(a))}'>${esc(a.label)}</button>`).join(' ')}</td>` : ''}</tr>`).join('')}</tbody></table>`
       : `<div class="empty">${esc(b.empty)}</div>`,
+  pre: b => `<div class="pre"><small>${esc(b.label || '')}</small><pre>${esc(b.text)}</pre></div>`,
   countdown: b => { nextDecision = b.target; return `<div class="countdown" data-countdown>--:--<small>${esc(b.label)}</small></div>`; },
   form: (b, key) => `<form class="f" data-module="${esc(key)}" data-action="${esc(b.action)}">${b.fields.map(f =>
       `<label>${esc(f.label)}${f.type === 'select'
@@ -61,8 +62,14 @@ function render(state) {
     if (el && focused && el.contains(focused)) continue;   // don't wipe a form you are typing in
     const html = panelHTML(p, width);
     if (!el) { grid.insertAdjacentHTML('beforeend', html); continue; }
+    const saved = [...el.querySelectorAll('select, input')].map(f => [f.name, f.value]);
     const tmp = document.createElement('div'); tmp.innerHTML = html;
-    el.replaceWith(tmp.firstElementChild);
+    const fresh = tmp.firstElementChild;
+    for (const [name, value] of saved) {           // keep what you picked or typed
+      const f = fresh.querySelector(`[name="${name}"]`);
+      if (f && value && (f.tagName !== 'SELECT' || [...f.options].some(o => o.value === value))) f.value = value;
+    }
+    el.replaceWith(fresh);
   }
   const newest = (state.alerts || [])[0];
   if (newest && newest.time > lastAlertTime) {
@@ -79,7 +86,7 @@ grid.addEventListener('click', e => {
 grid.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target;
   act(f.dataset.module, f.dataset.action, Object.fromEntries(new FormData(f)));
-  f.reset();
+  if (f.dataset.module !== 'tools') f.reset();
 });
 
 setInterval(() => {

@@ -63,18 +63,18 @@ def make_engine(args) -> Engine:
     return engine
 
 
-def verdict_path() -> Path:
-    return ROOT / "data" / "skills" / "risk_verdicts.json"
+def verdict_path(root: Path | None = None) -> Path:
+    return (root or ROOT) / "data" / "skills" / "risk_verdicts.json"
 
 
-def record_verdicts(tickets: list[dict]) -> None:
+def record_verdicts(tickets: list[dict], root: Path | None = None) -> None:
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    data = load_json(verdict_path(), {})
+    data = load_json(verdict_path(root), {})
     data = {k: v for k, v in data.items() if v.get("day") == today}
     for t in tickets:
         data[t["id"]] = {"day": today, "pass": t["approved"], "checks": t["checks"], "symbol": t["symbol"],
                          "side": t["side"], "volume": t["volume"], "sl": t["sl"], "time": time.time()}
-    save_json(verdict_path(), data)
+    save_json(verdict_path(root), data)
 
 
 def log_order(entry: dict) -> None:
@@ -96,6 +96,31 @@ def wait_result(engine: Engine, cid_hint: str, timeout: float = 15) -> str:
 def find_ticket(engine: Engine, symbol: str) -> dict | None:
     sym = symbol.upper()
     return next((t for t in engine.ctx.outputs.get("risk", {}).get("tickets", []) if t["symbol"].upper() == sym), None)
+
+
+def plan_text(ctx, symbol: str) -> tuple[dict, str]:
+    """Entry, stop, target, size, risk verdict and Monte Carlo odds for one symbol."""
+    sym = symbol.upper()
+    t = next((x for x in ctx.outputs.get("risk", {}).get("tickets", []) if x["symbol"].upper() == sym), None)
+    if not t:
+        row = ctx.snapshot.row(sym) if ctx.snapshot else None
+        why = f"{row.symbol} is {row.setup.label}: {row.setup.reason}" if row else "symbol not on the scanner"
+        return {"ticket": None, "why": why}, f"No Ready setup for {sym}. {why}"
+    odds = ctx.outputs.get("time_machine", {}).get("odds", {}).get(t["id"])
+    side = "BUY" if t["side"] == 1 else "SELL"
+    risk = abs(t["entry"] - t["sl"])
+    r_target = abs(t["target"] - t["entry"]) / risk if risk and t.get("target") else None
+    lines = [f"{t['symbol']} {side} | {t['trigger']}",
+             f"  entry {t['entry']}  stop {t['sl']}  trail-start {t['target']} ({r_target:.2f}R)" if r_target else f"  entry {t['entry']}  stop {t['sl']}",
+             f"  size {t['volume']:.2f} lots, risk {t['risk_money']:,.2f} {ctx.account.currency if ctx.account else ''}",
+             f"  risk check: {'PASS' if t['approved'] else 'BLOCK: ' + '; '.join(t['checks'])}"]
+    if odds:
+        lines.append(f"  odds ({odds['replays']} replays, seed {odds['seed']}): target first {odds['p_target']:.1%}, "
+                     f"stop first {odds['p_stop']:.1%}, neither {odds['p_neither']:.1%}, avg R {odds['avg_R']:+.3f}")
+        lines.append(f"  {odds['verdict']}")
+    else:
+        lines.append("  odds: not ready yet (waiting for bars from GB_Bridge)")
+    return dict(t, odds=odds), "\n".join(lines)
 
 
 def main(argv=None) -> int:
@@ -130,26 +155,9 @@ def main(argv=None) -> int:
         if not a.args:
             print("usage: plan SYMBOL")
             return 2
-        t = find_ticket(engine, a.args[0])
-        if not t:
-            row = ctx.snapshot.row(a.args[0].upper()) if ctx.snapshot else None
-            why = f"{row.symbol} is {row.setup.label}: {row.setup.reason}" if row else "symbol not on the scanner"
-            emit({"ticket": None, "why": why}, f"No Ready setup for {a.args[0].upper()}. {why}")
-            return 1
-        odds = engine.modules[[m.key for m in engine.modules].index("time_machine")].odds.get(t["id"]) if "time_machine" in [m.key for m in engine.modules] else None
-        side = "BUY" if t["side"] == 1 else "SELL"
-        risk = abs(t["entry"] - t["sl"])
-        r_target = abs(t["target"] - t["entry"]) / risk if risk and t.get("target") else None
-        lines = [f"{t['symbol']} {side} | {t['trigger']}",
-                 f"  entry {t['entry']}  stop {t['sl']}  trail-start {t['target']} ({r_target:.2f}R)" if r_target else f"  entry {t['entry']}  stop {t['sl']}",
-                 f"  size {t['volume']:.2f} lots, risk {t['risk_money']:,.2f} {ctx.account.currency if ctx.account else ''}",
-                 f"  risk check: {'PASS' if t['approved'] else 'BLOCK: ' + '; '.join(t['checks'])}"]
-        if odds:
-            lines.append(f"  odds ({odds['replays']} replays, seed {odds['seed']}): target first {odds['p_target']:.1%}, "
-                         f"stop first {odds['p_stop']:.1%}, neither {odds['p_neither']:.1%}, avg R {odds['avg_R']:+.3f}")
-            lines.append(f"  {odds['verdict']}")
-        emit(dict(t, odds=odds), "\n".join(lines))
-        return 0
+        obj, text = plan_text(ctx, a.args[0])
+        emit(obj, text)
+        return 0 if obj.get("ticket", True) is not None else 1
 
     if cmd in ("send", "close", "move_stop"):
         if not a.confirm.strip():

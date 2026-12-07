@@ -1,5 +1,31 @@
 # Install and use
 
+## Desktop app (Windows, no git needed)
+
+Open **PowerShell** (Start menu, type "PowerShell") and paste:
+
+```
+irm https://raw.githubusercontent.com/IsmaelBarba/Gold_Bug-Ulitmate-2/claude/project-thread-4t7brh/scripts/setup_goldbug.ps1 | iex
+```
+
+The script:
+
+* downloads the system to `%LOCALAPPDATA%\GoldBug\app`
+* installs Python 3.12 if you don't have 3.10 or newer (through winget)
+* installs the Claude skills (the `gb-*` skills, the `trader-*` skills and the Claude Trading Skills)
+* puts a **GoldBug Trading** icon on your desktop and in the Start menu
+
+Double-click the icon. The dashboard opens in its own window, and closing the
+window stops it. The Start menu also has **GoldBug Trading (demo data)** and
+**Update GoldBug Trading**. To update, run the script again: it keeps your
+`data` folder and your `settings.local.json`.
+
+In the app, the **Tools** panel runs any skill's tool with one click: scan,
+plan a trade (entry, stop, size, risk check and odds), risk check, news,
+budget, managing open trades, reviewing your trading, and other traders.
+
+You still need the MT5 part below (steps 1 to 5).
+
 ## 1. MT5 files
 
 The export code is built into the indicator file, so you need just two files.

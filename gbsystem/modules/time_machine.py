@@ -137,6 +137,7 @@ class TimeMachineModule(Module):
         if ctx.now - self.scored_at > 600:
             self.rescore(ctx)
         odds_rows = self.replay_odds(ctx)
+        ctx.outputs[self.key] = {"odds": self.odds}
         days = sorted(f.name.split(".")[0] for f in self.dir.glob("*.jsonl.gz")) if self.dir.exists() else []
         done = [s for s in self.scored if s["outcome"] in ("stop", "target", "timeout")]
         wins = [s for s in done if (s["r"] or 0) > 0]

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import mimetypes
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -29,6 +30,7 @@ def make_handler(engine):
 
         def do_GET(self):
             if self.path.startswith("/api/state"):
+                engine.last_seen = time.time()
                 return self._send(200, json.dumps(engine.state, default=str).encode(), "application/json")
             name = "index.html" if self.path in ("/", "") else self.path.lstrip("/").split("?")[0]
             f = (WEB / name).resolve()

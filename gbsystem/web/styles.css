@@ -45,3 +45,6 @@ form.f label{display:flex;flex-direction:column;gap:3px;color:var(--muted);font-
 form.f input,form.f select{background:#0d1117;color:var(--text);border:1px solid #363d46;border-radius:6px;padding:4px 6px;font:inherit;width:110px}
 #toast{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:9}
 #toast div{background:#1f2630;border:1px solid var(--line);padding:10px 14px;border-radius:8px;max-width:380px}
+.pre small{color:var(--muted)}
+.pre pre{margin:4px 0 0;padding:10px 12px;background:#0d1117;border:1px solid var(--line);border-radius:8px;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre;overflow:auto;max-height:340px}
+form.f select{width:auto;max-width:340px}
