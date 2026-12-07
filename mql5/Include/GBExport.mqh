@@ -55,7 +55,7 @@ void GBExportAll()
    if(h == INVALID_HANDLE) return;
 
    string tfs = "";
-   for(int k = 0; k < SlotCount; k++) tfs += (k ? "," : "") + GBJsonStr(TFName(Config.tf[k]));
+   for(int k = 0; k < SlotCount; k++) tfs += (k > 0 ? "," : "") + GBJsonStr(TFName(Config.tf[k]));
 
    FileWriteString(h, "{\"schema\":\"gb.snapshot/1\",");
    FileWriteString(h, "\"indicator\":\"GoldBug Ultimate 2\",\"version\":\"2.40\",");
@@ -85,22 +85,22 @@ void GBExportAll()
       string dirs = "", opps = "";
       for(int k = 0; k < SlotCount; k++)
       {
-         dirs += (k ? "," : "") + IntegerToString(Rows[i].Direction(k));
-         opps += (k ? "," : "") + IntegerToString(Rows[i].Opportunity(k));
+         dirs += (k > 0 ? "," : "") + IntegerToString(Rows[i].Direction(k));
+         opps += (k > 0 ? "," : "") + IntegerToString(Rows[i].Opportunity(k));
       }
-      string matrix = "null", color_code = "0", conflict = "false";
+      string mpct = "null", color_code = "0", conflict = "false";
       BOPacket packet;
       if(GoldBug.Get(sym, packet))
       {
-         matrix = "[";
+         mpct = "[";
          for(int k = 0; k < 5; k++)
-            matrix += (k ? "," : "") + (packet.enabled[k] && packet.valid[k] ? DoubleToString(packet.pct[k], 1) : "null");
-         matrix += "]";
+            mpct += (k > 0 ? "," : "") + (packet.enabled[k] && packet.valid[k] ? DoubleToString(packet.pct[k], 1) : "null");
+         mpct += "]";
          color_code = IntegerToString((int)BOClassify(packet));
          conflict = (BOClassify(packet) == BO_CONFLICT ? "true" : "false");
       }
       SetupReading s = SetupRows[i];
-      string row = (i ? "," : "");
+      string row = (i > 0 ? "," : "");
       row += "{\"symbol\":" + GBJsonStr(sym);
       row += ",\"digits\":" + IntegerToString(digits);
       row += ",\"bid\":" + GBJsonNum(SymbolInfoDouble(sym, SYMBOL_BID), digits);
@@ -122,7 +122,7 @@ void GBExportAll()
              ",\"bias\":" + IntegerToString(Rows[i].Bias()) +
              ",\"ready\":" + (Rows[i].Ready() ? "true" : "false") +
              ",\"full_signal_time\":" + IntegerToString((long)Rows[i].FullSignalTime()) + "}";
-      row += ",\"matrix\":{\"pct\":" + matrix + ",\"color_code\":" + color_code + ",\"conflict\":" + conflict + "}";
+      row += ",\"matrix\":{\"pct\":" + mpct + ",\"color_code\":" + color_code + ",\"conflict\":" + conflict + "}";
       row += ",\"error\":" + GBJsonStr(Rows[i].Error()) + "}";
       FileWriteString(h, row);
    }

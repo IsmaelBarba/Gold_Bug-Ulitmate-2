@@ -68,7 +68,7 @@ string CandlesJson(const string sym)
    int d = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
    string s = "[";
    for(int i = 0; i < got; i++)
-      s += (i ? "," : "") + "[" + IntegerToString((long)r[i].time) + "," + N(r[i].open, d) + "," + N(r[i].high, d) + "," + N(r[i].low, d) + "," + N(r[i].close, d) + "]";
+      s += (i > 0 ? "," : "") + "[" + IntegerToString((long)r[i].time) + "," + N(r[i].open, d) + "," + N(r[i].high, d) + "," + N(r[i].low, d) + "," + N(r[i].close, d) + "]";
    return s + "]";
 }
 
@@ -100,7 +100,7 @@ void ExportAccount()
       string sym = PositionGetString(POSITION_SYMBOL);
       int d = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
       if(StringFind(syms, "," + sym + ",") < 0) syms += sym + ",";
-      string p = (written ? "," : "");
+      string p = (written > 0 ? "," : "");
       p += "{\"ticket\":" + IntegerToString((long)t) + ",\"symbol\":" + Q(sym) +
            ",\"side\":" + (PositionGetInteger(POSITION_TYPE) == POSITION_TYPE_BUY ? "1" : "-1") +
            ",\"volume\":" + N(PositionGetDouble(POSITION_VOLUME), 2) +
@@ -128,7 +128,7 @@ void ExportAccount()
       string sym = list[i]; StringTrimLeft(sym); StringTrimRight(sym);
       if(sym == "" || !SymbolSelect(sym, true)) continue;
       int d = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
-      FileWriteString(h, (w ? "," : "") + Q(sym) + ":{\"digits\":" + IntegerToString(d) +
+      FileWriteString(h, (w > 0 ? "," : "") + Q(sym) + ":{\"digits\":" + IntegerToString(d) +
          ",\"point\":" + N(SymbolInfoDouble(sym, SYMBOL_POINT), 8) +
          ",\"tick_value\":" + N(SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_VALUE), 6) +
          ",\"tick_size\":" + N(SymbolInfoDouble(sym, SYMBOL_TRADE_TICK_SIZE), 8) +
@@ -154,7 +154,7 @@ void ExportAccount()
          long type = HistoryDealGetInteger(t, DEAL_TYPE);
          if(type != DEAL_TYPE_BUY && type != DEAL_TYPE_SELL && type != DEAL_TYPE_BALANCE) continue;
          string sym = HistoryDealGetString(t, DEAL_SYMBOL);
-         FileWriteString(h, (dw ? "," : "") + "{\"ticket\":" + IntegerToString((long)t) +
+         FileWriteString(h, (dw > 0 ? "," : "") + "{\"ticket\":" + IntegerToString((long)t) +
             ",\"position\":" + IntegerToString(HistoryDealGetInteger(t, DEAL_POSITION_ID)) +
             ",\"symbol\":" + Q(sym) + ",\"type\":" + IntegerToString(type) + ",\"entry\":" + IntegerToString(entry) +
             ",\"volume\":" + N(HistoryDealGetDouble(t, DEAL_VOLUME), 2) +
