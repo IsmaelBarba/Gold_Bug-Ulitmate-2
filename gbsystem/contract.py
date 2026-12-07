@@ -33,15 +33,70 @@ def side_name(side: int) -> str:
     return "BUY" if side == 1 else "SELL" if side == -1 else "-"
 
 
+FX = {"EUR", "USD", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF", "SEK", "NOK", "SGD", "HKD", "MXN", "ZAR", "TRY", "PLN", "CNH"}
+METALS = {"XAU", "XAG", "XPT", "XPD"}
+CRYPTO = {"BTC", "ETH", "XRP", "SOL", "LTC", "ADA", "DOGE", "BNB", "DOT", "LINK", "BCH", "AVAX", "XBT"}
+# Index CFD names vary by broker; each maps to the currency whose news moves it.
+INDICES = {
+    "NAS100": "USD", "US100": "USD", "USTEC": "USD", "NDX": "USD", "NASDAQ": "USD", "NQ": "USD",
+    "US500": "USD", "SPX500": "USD", "SP500": "USD", "SPX": "USD", "US500CASH": "USD", "ES": "USD",
+    "US30": "USD", "DJ30": "USD", "DOW": "USD", "WS30": "USD", "DJI": "USD", "YM": "USD",
+    "US2000": "USD", "GER40": "EUR", "DE40": "EUR", "UK100": "GBP", "JP225": "JPY", "EU50": "EUR", "AUS200": "AUD",
+}
+
+
+def _core(symbol: str) -> str:
+    """EURUSD.a / m.NAS100 / US30.cash -> EURUSD / NAS100 / US30"""
+    s = symbol.upper()
+    for sep in (".", "_", "#", "-"):
+        parts = [p for p in s.split(sep) if p]
+        if len(parts) > 1:
+            s = max(parts, key=lambda p: (p in INDICES, len(p)))
+    return "".join(ch for ch in s if ch.isalnum())
+
+
+def asset_class(symbol: str) -> str:
+    """fx | metals | crypto | indices | other"""
+    core = _core(symbol)
+    if core in INDICES or any(core.startswith(k) for k in INDICES if len(k) > 3):
+        return "indices"
+    a = split_symbol(symbol)[0]
+    if a in CRYPTO:
+        return "crypto"
+    if a in METALS:
+        return "metals"
+    if a in FX:
+        return "fx"
+    return "other"
+
+
 def split_symbol(symbol: str) -> tuple[str, str]:
-    """EURUSD.a -> (EUR, USD). Non-FX (NAS100) -> (NAS100, '')."""
-    core = "".join(ch for ch in symbol.upper() if ch.isalpha())
-    known = {"EUR", "USD", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF", "XAU", "XAG"}
+    """EURUSD.a -> (EUR, USD); BTCUSD -> (BTC, USD); NAS100 -> (NAS100, '')."""
+    core = "".join(ch for ch in _core(symbol) if ch.isalpha())
+    known = FX | METALS
     for start in range(0, max(1, len(core) - 5)):
         a, b = core[start:start + 3], core[start + 3:start + 6]
         if a in known and b in known:
             return a, b
-    return symbol.upper(), ""
+    for c in sorted(CRYPTO, key=len, reverse=True):
+        if core.startswith(c):
+            rest = core[len(c):]
+            quote = "USD" if rest.startswith(("USD", "USDT", "USDC")) else rest[:3]
+            return c, quote
+    return _core(symbol), ""
+
+
+def exposure_currencies(symbol: str) -> list[str]:
+    """Currencies whose news and exposure limits apply to this symbol."""
+    cls = asset_class(symbol)
+    if cls == "indices":
+        core = _core(symbol)
+        key = core if core in INDICES else next(k for k in INDICES if len(k) > 3 and core.startswith(k))
+        return [INDICES[key], core]
+    base, quote = split_symbol(symbol)
+    if cls in ("crypto", "metals"):
+        return [base, quote or "USD"]
+    return [c for c in (base, quote) if c]
 
 
 @dataclass

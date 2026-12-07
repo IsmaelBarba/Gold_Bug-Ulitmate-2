@@ -1,6 +1,5 @@
 {
   "_comment": "GoldBug trading system settings. Every module reads only its own block, so modules can be added, removed or reordered without touching the others.",
-
   "source": {
     "adapter": "mt5_files",
     "_adapter_options": "mt5_files (live, via the patched indicator + GB_Bridge EA) | demo (synthetic data) | replay (time machine)",
@@ -10,38 +9,89 @@
     "replay_day": "",
     "replay_speed": 60
   },
-
-  "server": { "host": "127.0.0.1", "port": 8765, "refresh_sec": 2 },
-
-  "timezone": { "display": "America/Chicago" },
-
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8765,
+    "refresh_sec": 2
+  },
+  "timezone": {
+    "display": "America/Chicago"
+  },
   "dashboard": {
     "_comment": "Panel order and width (1-3 columns). Remove a key to hide that panel; it keeps running.",
     "layout": [
-      ["entry_timer", 1], ["budget", 1], ["risk", 1],
-      ["scanner", 3],
-      ["exit_planner", 2], ["alerts", 1],
-      ["execution", 2], ["news", 1],
-      ["analyst", 2], ["traders", 1],
-      ["time_machine", 3]
+      [
+        "entry_timer",
+        1
+      ],
+      [
+        "budget",
+        1
+      ],
+      [
+        "risk",
+        1
+      ],
+      [
+        "scanner",
+        3
+      ],
+      [
+        "exit_planner",
+        2
+      ],
+      [
+        "alerts",
+        1
+      ],
+      [
+        "execution",
+        2
+      ],
+      [
+        "news",
+        1
+      ],
+      [
+        "analyst",
+        2
+      ],
+      [
+        "traders",
+        1
+      ],
+      [
+        "time_machine",
+        3
+      ]
     ]
   },
-
   "modules": {
-    "scanner": { "enabled": true, "show_states": [1, 2, 3, 4], "max_rows": 40 },
-
+    "scanner": {
+      "enabled": true,
+      "show_states": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "max_rows": 40
+    },
     "news": {
       "enabled": true,
-      "feeds": ["https://nfs.faireconomy.media/ff_calendar_thisweek.json"],
+      "feeds": [
+        "https://nfs.faireconomy.media/ff_calendar_thisweek.json"
+      ],
       "refresh_min": 60,
-      "impacts": ["High"],
+      "impacts": [
+        "High"
+      ],
       "blackout_before_min": 30,
       "blackout_after_min": 15,
       "lookahead_hours": 36,
       "manual_file": "data/news_manual.csv",
       "skill_drop_dir": "data/skills/calendar"
     },
-
     "entry_timer": {
       "enabled": true,
       "decision_tf_min": 15,
@@ -49,9 +99,17 @@
       "week_open_chicago": "19:00",
       "friday_close_ny": "08:00",
       "pause_start_chicago": "14:00",
-      "pause_end_chicago": "19:00"
+      "pause_end_chicago": "19:00",
+      "_asset_classes": "Window per asset class. Anything not set uses the times above (Ismae's FX window). mode 'always' = 24/7.",
+      "asset_classes": {
+        "indices": {
+          "_comment": "NAS100 / US500 / US30. Same window by default; the 14:00-19:00 Chicago pause covers the CME daily break."
+        },
+        "crypto": {
+          "mode": "always"
+        }
+      }
     },
-
     "risk": {
       "enabled": true,
       "risk_per_trade_pct": 1.0,
@@ -61,9 +119,18 @@
       "max_spread_risk_pct": 10.0,
       "require_trading_window": true,
       "require_no_news": true,
-      "fallback_pip_value_per_lot": { "default": 10.0, "XAUUSD": 1.0, "NAS100": 1.0 }
+      "fallback_pip_value_per_lot": {
+        "default": 10.0,
+        "metals": 1.0,
+        "indices": 1.0,
+        "crypto": 1.0,
+        "XAUUSD": 1.0
+      },
+      "max_positions_per_class": {
+        "crypto": 1,
+        "indices": 2
+      }
     },
-
     "exit_planner": {
       "enabled": true,
       "breakeven_r": 1.0,
@@ -73,7 +140,6 @@
       "breakeven_lock_points": 10,
       "auto_send_modifies": false
     },
-
     "alerts": {
       "enabled": true,
       "file": "data/alerts.json",
@@ -81,14 +147,12 @@
       "webhook_url": "",
       "_webhook_url": "Optional: a URL that accepts POST {\"text\": ...} (Discord/Slack/ntfy style)."
     },
-
     "execution": {
       "enabled": true,
       "mode": "confirm",
       "_mode": "off | confirm (you press Send on each ticket) | auto (risk-approved tickets go out by themselves)",
       "comment_prefix": "GB2"
     },
-
     "budget": {
       "enabled": true,
       "max_daily_loss_pct": 3.0,
@@ -98,16 +162,17 @@
       "pause_hours_after_streak": 24,
       "monthly_profit_target_pct": 8.0
     },
-
-    "analyst": { "enabled": true, "journal_file": "data/journal.json", "export_dir": "data/skills/exports" },
-
+    "analyst": {
+      "enabled": true,
+      "journal_file": "data/journal.json",
+      "export_dir": "data/skills/exports"
+    },
     "traders": {
       "enabled": true,
       "dir": "data/traders",
       "lookback_hours": 48,
       "cot_drop_dir": "data/skills/cot"
     },
-
     "time_machine": {
       "enabled": true,
       "record": true,

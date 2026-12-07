@@ -28,7 +28,9 @@ def _zone(name: str):
 
 
 def window_state(now_utc: datetime, cfg: dict) -> tuple[bool, str, datetime]:
-    """Return (open, reason, next_change_utc)."""
+    """Return (open, reason, next_change_utc). cfg mode "always" = 24/7 (crypto)."""
+    if cfg.get("mode") == "always":
+        return True, "Open 24/7", now_utc + timedelta(days=7)
     chi, ny = _zone("America/Chicago"), _zone("America/New_York")
     if chi is None or ny is None:
         return True, "Time zones unavailable (pip install tzdata); window not checked", now_utc + timedelta(hours=1)
@@ -71,13 +73,23 @@ class EntryTimerModule(Module):
         next_close = epoch - epoch % step + step
         remaining = next_close + delay - epoch
         open_, reason, change = window_state(now, self.cfg)
+        # Per asset class: fx / metals / indices / crypto can each override the default window.
+        by_class = {"fx": (open_, reason), "metals": (open_, reason), "other": (open_, reason)}
+        rows_cls = []
+        for cls, override in (self.cfg.get("asset_classes") or {}).items():
+            merged = dict(self.cfg, **override)
+            o, rsn, ch = window_state(now, merged)
+            by_class[cls] = (o, rsn)
+            rows_cls.append([cls.capitalize(), ("Open" if o else "Closed") + f" ({rsn})", "ok" if o else "warn"])
+        for cls in ("indices", "crypto"):
+            by_class.setdefault(cls, (open_, reason))
         disp = _zone(ctx.config.get("timezone", {}).get("display", "America/Chicago")) or timezone.utc
-        ctx.outputs[self.key] = {"window_open": open_, "reason": reason, "next_decision": next_close + delay}
+        ctx.outputs[self.key] = {"window_open": open_, "reason": reason, "next_decision": next_close + delay, "by_class": by_class}
         mins, secs = divmod(remaining, 60)
         return self.panel("ok" if open_ else "warn", f"{reason}. Next decision in {mins}:{secs:02d}", [
             {"kind": "countdown", "target": next_close + delay, "label": "Next M15 decision"},
             kv([["Window", "Open" if open_ else "Closed", "ok" if open_ else "warn"],
                 ["Why", reason],
                 ["Changes at", change.astimezone(disp).strftime("%a %H:%M %Z")],
-                ["Now", now.astimezone(disp).strftime("%a %H:%M:%S %Z")]]),
+                ["Now", now.astimezone(disp).strftime("%a %H:%M:%S %Z")]] + rows_cls),
         ])

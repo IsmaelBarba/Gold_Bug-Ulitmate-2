@@ -13,7 +13,7 @@ import time
 import urllib.request
 from datetime import datetime, timezone
 
-from ..contract import split_symbol
+from ..contract import exposure_currencies
 from .base import Module, items, kv, table
 
 
@@ -94,8 +94,7 @@ class NewsModule(Module):
         for e in relevant:
             if e["time"] - before <= ctx.now <= e["time"] + after:
                 for sym in symbols:
-                    base, quote = split_symbol(sym)
-                    if e["currency"] in (base, quote) or (quote == "" and e["currency"] == "USD"):
+                    if e["currency"] in exposure_currencies(sym):
                         blocked.setdefault(sym, f"{e['currency']} {e['title']}")
                 ctx.notify(f"News blackout: {e['currency']} {e['title']}", "warn", self.key, f"news:{e['time']}:{e['title']}")
         ctx.outputs[self.key] = {"blocked": blocked, "events": relevant}

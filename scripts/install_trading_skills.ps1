@@ -10,4 +10,8 @@ $tmp2 = Join-Path $env:TEMP ("dts-" + [guid]::NewGuid())
 git clone --depth 1 https://github.com/Jakeschincariol/day-trader-skill.git $tmp2
 Get-ChildItem $tmp2 -Directory -Filter "trader-*" | Copy-Item -Recurse -Force -Destination $dest
 Remove-Item -Recurse -Force $tmp, $tmp2
+# gb-* skills: the day-trader skills adapted to MT5 + GoldBug (this repository)
+$repo = Split-Path -Parent $PSScriptRoot
+Get-ChildItem (Join-Path $repo "skills") -Directory -Filter "gb-*" | Copy-Item -Recurse -Force -Destination $dest
+Set-Content -Path (Join-Path $dest "gb-common\gb_home.txt") -Value $repo -Encoding ASCII
 Write-Host "Installed skills into $dest"

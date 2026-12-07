@@ -3,3 +3,4 @@ __pycache__/
 data/
 config/settings.local.json
 *.ex5
+skills/gb-common/gb_home.txt

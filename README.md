@@ -63,7 +63,12 @@ The design keeps changes cheap if the dashboard indicator changes:
    python -m gbsystem --source replay --day 2026-12-08   # time machine
    ```
    On Windows you can double-click `scripts/start_dashboard.bat`.
-4. **Claude Trading Skills (optional).** Run `scripts/install_trading_skills.sh`
+4. **Skills.** The 11 `gb-*` skills in `skills/` are the day-trader skills
+   adapted to MT5 (forex, metals, crypto, NASDAQ, S&P 500, Dow). The install
+   script below copies them into Claude Code. You can also run any of them
+   from a terminal: `python -m gbsystem.cli scanner`, `plan EURUSD`,
+   `risk --record`, and so on.
+5. **Claude Trading Skills (optional).** Run `scripts/install_trading_skills.sh`
    (or the `.ps1` on Windows). It runs the clone and copy commands from the
    project brief. `docs/SKILLS.md` shows how to point each skill at this
    system's files.

@@ -25,6 +25,40 @@ reads files the skills write. Each side works without the other.
 | Positioning of big traders | `cot-contrarian-detector` | Save its JSON into `data/skills/cot/`. The Trader tracker shows it next to the setups. |
 | Backtesting | `backtest-expert`, `mt5-robot-tester` | The time machine scores the indicator's own Ready setups from recordings. For Strategy Tester runs of an EA built on these rules, use `mt5-robot-tester`. Use `backtest-expert` to check robustness. |
 
+## gb-* skills: the 11 day-trader skills, adapted to MT5
+
+`skills/gb-*` holds the 11 skills from day-trader-skill, rewritten for MT5. They
+cover forex, gold and silver, crypto CFDs, and the NASDAQ, S&P 500 and Dow
+index CFDs. They read GoldBug and your MT5 account through `gbsystem.cli`
+instead of Yahoo, and the install scripts copy them into `~/.claude/skills`.
+
+| Original (US stocks) | MT5 version | What changed |
+|---|---|---|
+| trader-scanner | gb-scanner | Reads GoldBug's Ready, Preview and Blocked setups instead of scanning stocks |
+| trader-news | gb-news | Uses the economic calendar instead of stock headlines. USD news also blocks gold, crypto and the US indices |
+| trader-entry | gb-entry | Times the M15 decision instead of the opening range, with a trading window per asset class (crypto runs 24/7) |
+| trader-exit | gb-exit | Uses GoldBug's stop and 2R target, breakeven at 1R and an H2 trail, for long and short trades |
+| trader-timemachine | gb-timemachine | Runs on MT5 M15 bars around the clock, and adds scoring of recorded setups and day replay |
+| trader-budget | gb-budget | Sizes in lots from each symbol's tick value, with daily, weekly and monthly limits |
+| trader-risk | gb-risk | Prints PASS or BLOCK per ticket, adds limits per asset class, and saves verdicts for gb-broker |
+| trader-broker | gb-broker | Sends through the GB_Bridge EA instead of Alpaca. You approve each order, and your words are logged |
+| trader-alerts | gb-alerts | Uses MT5 prices for any symbol, shown on the dashboard, with an optional webhook |
+| trader-analyst | gb-analyst | Reviews your own MT5 journal instead of SEC earnings. FX, crypto and index CFDs have no company earnings |
+| trader-pelosi | gb-traders | Follows signal providers and COT positioning instead of Congress stock trades |
+
+To use a skill, ask Claude, or call it by name, for example `/gb-scanner` or
+`/gb-timemachine`. Each skill runs `skills/gb-common/gb.py`, which finds this
+folder through `gb_home.txt` (written by the installer) or the `GB_SYSTEM_DIR`
+variable.
+
+### Index and crypto symbols
+
+Add the exact broker names, for example `US500.cash` or `BTCUSD`, to the
+indicator input `InpSymbols`. Each symbol's asset class is detected from its
+name (`gbsystem/contract.py`). Window, position and sizing limits per class are
+in `config/settings.json` (`entry_timer.asset_classes`,
+`risk.max_positions_per_class`).
+
 ## day-trader-skill (trader-timemachine and friends)
 
 The install scripts also install the 11 `trader-*` skills from

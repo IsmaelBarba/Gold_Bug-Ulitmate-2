@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from ..contract import SETUP_CONFIRMED, side_name, split_symbol
+from ..contract import SETUP_CONFIRMED, asset_class, exposure_currencies, side_name
 from .base import Module, kv, table
 
 
@@ -16,7 +16,7 @@ def money_per_unit(spec, symbol: str, fallback: dict) -> float:
     """Account-currency value of a 1.0 price move for 1 lot."""
     if spec and spec.tick_value and spec.tick_size:
         return spec.tick_value / spec.tick_size
-    pip_val = fallback.get(symbol, fallback.get("default", 10.0))
+    pip_val = fallback.get(symbol, fallback.get(asset_class(symbol), fallback.get("default", 10.0)))
     digits = spec.digits if spec else 5
     pip = 10 ** -(digits - 1) if digits in (3, 5) else 10 ** -digits
     return pip_val / pip
@@ -57,7 +57,7 @@ class RiskModule(Module):
             if p.sl:
                 loss = (p.open_price - p.sl) * p.side
                 open_risk += max(0.0, loss) * money_per_unit(spec, p.symbol, fallback) * p.volume
-            for cur in filter(None, split_symbol(p.symbol)):
+            for cur in exposure_currencies(p.symbol):
                 ccy_count[cur] = ccy_count.get(cur, 0) + 1
         bal = acct.balance or 1
         heat = open_risk / bal * 100
@@ -73,15 +73,20 @@ class RiskModule(Module):
                 checks.append("no entry/stop from the indicator")
             if not budget.get("new_risk_allowed", False):
                 checks.append(budget.get("reason") or "budget closed")
-            if c.get("require_trading_window", True) and not timer.get("window_open", True):
-                checks.append(timer.get("reason", "outside window"))
+            if c.get("require_trading_window", True):
+                w_open, w_reason = timer.get("by_class", {}).get(asset_class(r.symbol), (timer.get("window_open", True), timer.get("reason", "")))
+                if not w_open:
+                    checks.append(w_reason or "outside window")
             if c.get("require_no_news", True) and r.symbol in blocked_news:
                 checks.append("news: " + blocked_news[r.symbol])
+            cls_limit = c.get("max_positions_per_class", {}).get(asset_class(r.symbol))
+            if cls_limit is not None and sum(1 for p in acct.positions if asset_class(p.symbol) == asset_class(r.symbol)) >= cls_limit:
+                checks.append(f"max {asset_class(r.symbol)} positions open")
             if len(acct.positions) >= c.get("max_positions", 3):
                 checks.append("max positions open")
             if any(p.symbol == r.symbol and p.side == s.side for p in acct.positions):
                 checks.append("already in this trade")
-            for cur in filter(None, split_symbol(r.symbol)):
+            for cur in exposure_currencies(r.symbol):
                 if ccy_count.get(cur, 0) >= c.get("max_same_currency", 2):
                     checks.append(f"too much {cur} exposure")
             dist = s.risk_distance

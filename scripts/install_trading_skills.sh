@@ -10,4 +10,8 @@ cp -r "$TMP/cts/skills/"* "$DEST/"
 git clone --depth 1 https://github.com/Jakeschincariol/day-trader-skill.git "$TMP/dts"
 cp -r "$TMP/dts/"trader-* "$DEST/"
 rm -rf "$TMP"
+# gb-* skills: the day-trader skills adapted to MT5 + GoldBug (this repository)
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+cp -r "$REPO/skills/"gb-* "$DEST/"
+echo "$REPO" > "$DEST/gb-common/gb_home.txt"
 echo "Installed $(ls "$DEST" | wc -l) skills into $DEST"

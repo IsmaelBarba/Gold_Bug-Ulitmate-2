@@ -194,3 +194,53 @@ class ReplayOddsTests(unittest.TestCase):
         self.assertEqual(a["r_at_target"], 2.0)
         self.assertTrue(a["verdict"])
         self.assertIsNone(simulate(pool, 1.1, 1.105, 1.11, 1, 0, 900, 288))  # stop above a buy
+
+
+class AssetClassTests(unittest.TestCase):
+    def test_classes(self):
+        from gbsystem.contract import asset_class, exposure_currencies
+        cases = {"EURUSD.a": "fx", "XAUUSD": "metals", "BTCUSD": "crypto", "ETHUSDT": "crypto",
+                 "NAS100": "indices", "US500.cash": "indices", "US30": "indices", "USTEC": "indices", "SPX500": "indices"}
+        for sym, cls in cases.items():
+            self.assertEqual(asset_class(sym), cls, sym)
+        self.assertIn("USD", exposure_currencies("US30"))
+        self.assertEqual(exposure_currencies("BTCUSD"), ["BTC", "USD"])
+
+    def test_crypto_window_always_open(self):
+        open_, reason, _ = window_state(datetime(2026, 12, 12, 12, 0, tzinfo=timezone.utc), {"mode": "always"})
+        self.assertTrue(open_)
+
+
+class CliTests(unittest.TestCase):
+    def test_risk_record_then_send_needs_confirm_and_pass(self):
+        import contextlib
+        import io
+        from gbsystem import cli
+        with tempfile.TemporaryDirectory() as d:
+            cfg = load_config(ROOT)
+            cfg["source"]["adapter"] = "demo"
+            cfg["modules"]["news"]["feeds"] = []
+            cfg["modules"]["risk"]["require_trading_window"] = False
+            e = Engine(Path(d), cfg)
+            ticket = None
+            for _ in range(80):
+                e.cycle()
+                ticket = next((t for t in e.ctx.outputs["risk"]["tickets"] if t["approved"]), None)
+                if ticket:
+                    break
+            self.assertIsNotNone(ticket)
+            old_root, old_make = cli.ROOT, cli.make_engine
+            cli.ROOT, cli.make_engine = Path(d), (lambda args: (e.cycle(), e)[1])
+            try:
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    self.assertEqual(cli.main(["send", ticket["symbol"]]), 2)          # no --confirm
+                    self.assertEqual(cli.main(["send", ticket["symbol"], "--confirm", "yes"]), 2)  # no PASS yet
+                    self.assertEqual(cli.main(["risk", "--record"]), 0)
+                    self.assertEqual(cli.main(["send", ticket["symbol"], "--confirm", "yes send it"]), 0)
+                self.assertIn("FILLED", out.getvalue())
+                self.assertEqual(len(e.adapter.positions), 1)
+                log = (Path(d) / "data" / "skills" / "orders_log.jsonl").read_text()
+                self.assertIn("yes send it", log)
+            finally:
+                cli.ROOT, cli.make_engine = old_root, old_make

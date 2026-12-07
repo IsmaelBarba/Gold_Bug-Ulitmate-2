@@ -16,7 +16,8 @@ from .base import Adapter
 SYMBOLS = {"EURUSD": (1.0850, 5, 10.0), "GBPUSD": (1.2700, 5, 10.0), "USDJPY": (151.20, 3, 6.6),
            "AUDUSD": (0.6600, 5, 10.0), "EURJPY": (163.90, 3, 6.6), "GBPJPY": (192.10, 3, 6.6),
            "USDCAD": (1.3600, 5, 7.3), "NZDUSD": (0.6050, 5, 10.0), "XAUUSD": (2650.0, 2, 1.0),
-           "NAS100": (20500.0, 1, 1.0)}
+           "NAS100": (20500.0, 1, 1.0), "US500": (5900.0, 1, 1.0), "US30": (43800.0, 1, 1.0),
+           "BTCUSD": (97000.0, 2, 1.0), "ETHUSD": (3600.0, 2, 1.0)}
 
 
 class DemoAdapter(Adapter):
@@ -106,7 +107,7 @@ class DemoAdapter(Adapter):
                                    "local_time": now, "gmt_time": now, "chart_symbol": "EURUSD",
                                    "lock_timeframes": ["D1", "H4", "H1", "M30", "M15", "M5"],
                                    "settings": {"target_r": 2.0, "breakeven_r": 1.0, "trail_bars": 1, "stop_tf": "H2"}, "rows": rows})
-        tick_values = {"XAUUSD": 1.0, "NAS100": 0.1}
+        tick_values = {"XAUUSD": 1.0, "NAS100": 0.1, "US500": 0.1, "US30": 0.1, "BTCUSD": 0.01, "ETHUSD": 0.01}
         specs = {s: SymbolSpec(digits=d, point=10 ** -d, tick_value=tick_values.get(s, pv / 10),
                                tick_size=10 ** -d, vol_min=0.01, vol_step=0.01, vol_max=50, spread_points=8,
                                candles=self.candles[s]) for s, (_, d, pv) in SYMBOLS.items()}
