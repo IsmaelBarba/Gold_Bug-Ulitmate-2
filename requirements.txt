@@ -1,0 +1,3 @@
+# The engine and dashboard use only the Python standard library (3.10+).
+# On Windows, time zones need this package:
+tzdata; sys_platform == "win32"

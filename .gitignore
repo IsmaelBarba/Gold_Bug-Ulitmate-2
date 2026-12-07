@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+data/
+config/settings.local.json
+*.ex5

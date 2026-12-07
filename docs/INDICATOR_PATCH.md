@@ -1,0 +1,38 @@
+# Indicator patch (v2.40 → trading-system export)
+
+`GoldBug_Ultimate_2_v240_gbsys.mq5` is your v2.40 file with three added lines.
+Nothing else in it changes:
+
+```diff
++#include <GBExport.mqh> // just after the closing brace of void Snapshot()
+ ...
+-   DrawPlan();Snapshot();
++   DrawPlan();Snapshot();GBExportAll();   // in OnTimer
+ ...
+    IndicatorSetString(INDICATOR_SHORTNAME,...);
++   FolderCreate("gbsys",FILE_COMMON);     // in OnInit
+```
+
+`GBExport.mqh` adds two inputs (`InpExportEnabled`, `InpExportEverySec`). Every
+couple of seconds it writes **all** scanner rows to
+`%APPDATA%\MetaQuotes\Terminal\Common\Files\gbsys\snapshot.json`.
+
+For each row it writes: the setup state, side, reason, trigger, entry, stop and
+trail-start price, the Time Lock directions and opportunities, the Matrix %,
+the colour code, and the bid and ask. It also writes the R and trading-window
+settings, so the Python side follows your indicator inputs.
+
+## If you change the dashboard indicator
+
+* Apply the same three lines to the new version. If a field was renamed (for
+  example `SetupRows`), fix it in `GBExport.mqh`.
+* If the new indicator is very different, write it out in the same JSON shape
+  (`gb.snapshot/1`), or add a new adapter in `gbsystem/adapters/`. The modules
+  and the dashboard do not change either way.
+
+## Why not iCustom?
+
+The indicator's 43 buffers describe only the **chart symbol**, and each copy
+scans the whole symbol list. Reading 23 symbols that way would run 23 full
+scanners. `contract.BUFFERS` still maps those buffers, if you ever want a
+chart-only fallback.

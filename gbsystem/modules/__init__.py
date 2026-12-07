@@ -1,0 +1,22 @@
+"""Modules: each one reads the shared context and returns one dashboard panel.
+
+To add a module: subclass `Module`, give it a `key`, implement `update`, and
+add it to REGISTRY below (and to config `dashboard.layout` to show it).
+"""
+from .alerts import AlertsModule
+from .analyst import AnalystModule
+from .budget import BudgetModule
+from .entry_timer import EntryTimerModule
+from .execution import ExecutionModule
+from .exit_planner import ExitPlannerModule
+from .news import NewsModule
+from .risk import RiskModule
+from .scanner import ScannerModule
+from .time_machine import TimeMachineModule
+from .traders import TradersModule
+
+# Order matters: later modules read what earlier ones published.
+REGISTRY = [
+    ScannerModule, NewsModule, EntryTimerModule, BudgetModule, AnalystModule,
+    RiskModule, ExitPlannerModule, ExecutionModule, AlertsModule, TradersModule, TimeMachineModule,
+]
