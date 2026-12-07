@@ -50,11 +50,10 @@ The design keeps changes cheap if the dashboard indicator changes:
 
 Step-by-step guide: **[docs/INSTALL.md](docs/INSTALL.md)**.
 
-1. **Indicator.** Copy `mql5/Include/GBExport.mqh` to `MQL5/Include/`. Then copy
-   `mql5/Indicators/GoldBug_Ultimate_2_v240_gbsys.mq5` to `MQL5/Indicators/`,
-   compile it, and attach it to one chart instead of the original. This copy is
-   your v2.40 with three added lines (see `docs/INDICATOR_PATCH.md`). Your
-   original file is kept unchanged next to it.
+1. **Indicator.** Copy `mql5/Indicators/GoldBug_Ultimate_2_v240_gbsys.mq5` to
+   `MQL5/Indicators/`, compile it, and attach it to one chart instead of the
+   original. It is a single file: your v2.40 with the export code built in (see
+   `docs/INDICATOR_PATCH.md`). Your original file is kept unchanged next to it.
 2. **Bridge EA.** Copy `mql5/Experts/GB_Bridge.mq5` to `MQL5/Experts/`, compile
    it, and attach it to any chart. By default it is read-only (`InpAllowTrading=false`).
 3. **Dashboard.** Install Python 3.10 or newer, then run `pip install -r requirements.txt`

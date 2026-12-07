@@ -2,12 +2,13 @@
 
 ## 1. MT5 files
 
+The export code is built into the indicator file, so you need just two files.
+
 1. In MetaTrader 5, open **File > Open Data Folder**.
 2. Copy the files from this repo's `mql5/` folder:
    | File | Copy to |
    |---|---|
    | `mql5/Indicators/GoldBug_Ultimate_2_v240_gbsys.mq5` | `MQL5\Indicators\` |
-   | `mql5/Include/GBExport.mqh` | `MQL5\Include\` (the indicator won't compile without it) |
    | `mql5/Experts/GB_Bridge.mq5` | `MQL5\Experts\` |
 3. Open both `.mq5` files in MetaEditor and compile each one (F7).
 

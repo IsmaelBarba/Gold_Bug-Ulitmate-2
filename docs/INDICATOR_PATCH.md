@@ -1,7 +1,12 @@
 # Indicator patch (v2.40 → trading-system export)
 
-`GoldBug_Ultimate_2_v240_gbsys.mq5` is your v2.40 file with three added lines.
-Nothing else in it changes:
+`GoldBug_Ultimate_2_v240_gbsys.mq5` is your v2.40 file with the export code
+added. It is **one self-contained file**: the contents of `GBExport.mqh` are
+pasted in where the `#include` used to be. An `#include <GBExport.mqh>` failed
+to compile when the .mqh wasn't in `MQL5\Include`. `mql5/Include/GBExport.mqh`
+stays in the repo as the readable source of that block.
+
+The changes are as follows, with the include replaced by the pasted block:
 
 ```diff
 +#include <GBExport.mqh> // just after the closing brace of void Snapshot()
