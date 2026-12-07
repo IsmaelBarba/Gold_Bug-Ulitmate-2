@@ -48,6 +48,8 @@ The design keeps changes cheap if the dashboard indicator changes:
 
 ## Setup
 
+Step-by-step guide: **[docs/INSTALL.md](docs/INSTALL.md)**.
+
 1. **Indicator.** Copy `mql5/Include/GBExport.mqh` to `MQL5/Include/`. Then copy
    `mql5/Indicators/GoldBug_Ultimate_2_v240_gbsys.mq5` to `MQL5/Indicators/`,
    compile it, and attach it to one chart instead of the original. This copy is
