@@ -12,6 +12,8 @@
 //|        #include <GBExport.mqh>                                   |
 //|   2. In OnTimer, change `DrawPlan();Snapshot();` to              |
 //|        `DrawPlan();Snapshot();GBExportAll();`                    |
+//|   3. In OnTimer, after `EvaluateSetup(i,now);SetupReading state= |
+//|      SetupRows[i];` add `GBJournalSetup(i,state);` (Time Machine)|
 //|                                                                  |
 //| This file only READS the indicator's globals. If the dashboard   |
 //| changes, this is the one MQL file to update; the JSON schema     |
@@ -131,4 +133,60 @@ void GBExportAll()
    // Atomic swap so readers never see a half-written file.
    FileMove(tmp, FILE_COMMON, "gbsys\\snapshot.json", FILE_COMMON | FILE_REWRITE);
 }
+// ---------------- Time Machine journal (GB_TimeMachine reads this) ----------------
+// Appends one line per Ready setup, for every scanner symbol, to
+//   <Common Files>\gbsys\timemachine\journal.csv
+// Live it is tagged "live"; in the Strategy Tester it is tagged "tester",
+// so a tester run over past months fills the Time Machine with history.
+input group "Time Machine journal"
+input bool   InpJournalReady = true;           // Log every Ready setup to gbsys\timemachine\journal.csv
+
+int      GBJournalSide[64];
+datetime GBJournalEvent[64];
+bool     GBJournalInit = false;
+
+void GBJournalAppend(const string line)
+{
+   FolderCreate("gbsys", FILE_COMMON);
+   FolderCreate("gbsys\\timemachine", FILE_COMMON);
+   int h = FileOpen("gbsys\\timemachine\\journal.csv",
+                    FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE);
+   if(h == INVALID_HANDLE) return;
+   if(FileSize(h) == 0)
+      FileWriteString(h, "source,logged,symbol,side,event,entry,stop,target,digits,trigger,profile\r\n");
+   FileSeek(h, 0, SEEK_END);
+   FileWriteString(h, line + "\r\n");
+   FileClose(h);
+}
+
+void GBJournalSetup(const int i, const SetupReading &s)
+{
+   if(!InpJournalReady || i < 0 || i >= 64) return;
+   if(!GBJournalInit)
+   {
+      ArrayInitialize(GBJournalSide, 0);
+      ArrayInitialize(GBJournalEvent, 0);
+      GBJournalInit = true;
+   }
+   if(s.state != SETUP_CONFIRMED || s.side == 0 || s.entry <= 0 || s.stop <= 0)
+   {
+      if(GBJournalEvent[i] == 0) GBJournalSide[i] = 0;   // no event stamp: re-arm when Ready drops
+      return;
+   }
+   if(GBJournalSide[i] == s.side && GBJournalEvent[i] == s.event) return;   // already logged
+   GBJournalSide[i] = s.side;
+   GBJournalEvent[i] = s.event;
+   string sym = Rows[i].Symbol();
+   if(sym == "") return;
+   int d = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   string trig = s.trigger, prof = ProfileName();
+   StringReplace(trig, ",", ";");
+   StringReplace(prof, ",", ";");
+   string src = (MQLInfoInteger(MQL_TESTER) ? "tester" : "live");
+   GBJournalAppend(src + "," + IntegerToString((long)TimeCurrent()) + "," + sym + "," +
+                   IntegerToString(s.side) + "," + IntegerToString((long)s.event) + "," +
+                   DoubleToString(s.entry, d) + "," + DoubleToString(s.stop, d) + "," +
+                   DoubleToString(s.target, d) + "," + IntegerToString(d) + "," + trig + "," + prof);
+}
+
 #endif
