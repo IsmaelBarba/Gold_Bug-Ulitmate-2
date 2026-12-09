@@ -36,7 +36,9 @@ The export code is built into the indicator file, so you need just two files.
    |---|---|
    | `mql5/Indicators/GoldBug_Ultimate_2_v240_gbsys.mq5` | `MQL5\Indicators\` |
    | `mql5/Experts/GB_Bridge.mq5` | `MQL5\Experts\` |
-3. Open both `.mq5` files in MetaEditor and compile each one (F7).
+   | `mql5/Indicators/GB_TimeMachine.mq5` (optional) | `MQL5\Indicators\` |
+3. Open the `.mq5` files in MetaEditor and compile each one (F7).
+   The Time Machine indicator is explained in [TIME_MACHINE.md](TIME_MACHINE.md).
 
 ## 2. Attach them
 
@@ -73,6 +75,9 @@ The export code is built into the indicator file, so you need just two files.
 * **Skills in Claude Code:** for example `/gb-scanner`, `/gb-timemachine`,
   `/gb-risk` and `/gb-broker`. The same commands also work in a terminal:
   `python -m gbsystem.cli scanner`, `plan EURUSD`, `risk --record`.
+* **Time Machine in MT5:** attach `GB_TimeMachine` to a second chart, or run
+  it in the Strategy Tester to score months of past setups. See
+  [TIME_MACHINE.md](TIME_MACHINE.md).
 * **Replay a recorded day:** `python -m gbsystem --source replay --day YYYY-MM-DD`.
 * **An order is sent only when all of these hold:**
   1. The risk check passes.

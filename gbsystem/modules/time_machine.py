@@ -10,6 +10,7 @@ and `mt5-robot-tester` skills (docs/SKILLS.md).
 """
 from __future__ import annotations
 
+import csv
 import gzip
 import json
 from collections import defaultdict
@@ -62,6 +63,34 @@ def score_setups(records: list[dict], horizon_sec: float) -> list[dict]:
     for s in open_:
         s.update(outcome="open", r=None)
     return results + open_
+
+
+def mt5_results(path) -> list[dict]:
+    """Rows of gbsys/timemachine/results.csv written by the GB_TimeMachine MT5 indicator."""
+    try:
+        with open(path, newline="", encoding="utf-8", errors="replace") as fh:
+            rows = list(csv.DictReader(fh))
+    except OSError:
+        return []
+    out = []
+    for r in rows:
+        try:
+            if r.get("rules_outcome") in ("open", "no data"):
+                continue
+            out.append({"symbol": r["symbol"], "r": float(r["rules_r"]), "fixed_r": float(r["fixed_r"])})
+        except (KeyError, ValueError):
+            continue
+    return out
+
+
+def mt5_summary(rows: list[dict]) -> str:
+    if not rows:
+        return "-"
+    n = len(rows)
+    win = sum(1 for r in rows if r["r"] > 0.01) / n
+    avg = sum(r["r"] for r in rows) / n
+    favg = sum(r["fixed_r"] for r in rows) / n
+    return f"{n} setups, {win:.0%} won, avg {avg:+.2f} R your rules / {favg:+.2f} R fixed target"
 
 
 class TimeMachineModule(Module):
@@ -139,6 +168,8 @@ class TimeMachineModule(Module):
         odds_rows = self.replay_odds(ctx)
         ctx.outputs[self.key] = {"odds": self.odds}
         days = sorted(f.name.split(".")[0] for f in self.dir.glob("*.jsonl.gz")) if self.dir.exists() else []
+        mt5_dir = getattr(ctx.adapter, "dir", None)
+        mt5_rows = mt5_results(mt5_dir / "timemachine" / "results.csv") if mt5_dir is not None else []
         done = [s for s in self.scored if s["outcome"] in ("stop", "target", "timeout")]
         wins = [s for s in done if (s["r"] or 0) > 0]
         by_sym = defaultdict(list)
@@ -156,6 +187,7 @@ class TimeMachineModule(Module):
                 ["Ready setups scored", f"{len(done)} ({len(wins) / len(done):.0%} reached target)" if done else "need more history"],
                 ["Average result", f"{avg:+.2f} R" if done else "-"],
                 ["By symbol", sym_text or "-"],
+                ["MT5 Time Machine", mt5_summary(mt5_rows) if mt5_rows else "attach GB_TimeMachine in MT5 (see docs/TIME_MACHINE.md)"],
                 ["Replay a day", f"python -m gbsystem --source replay --day {days[-1] if days else 'YYYY-MM-DD'}"]]),
             table(["Ready now", "Side", "Target 1st", "Stop 1st", "Neither", "Avg R", f"Verdict ({self.cfg.get('odds_replays', 2000)} replays, seed {self.cfg.get('odds_seed', 19)})"],
                   odds_rows, "No Ready setups to replay"),

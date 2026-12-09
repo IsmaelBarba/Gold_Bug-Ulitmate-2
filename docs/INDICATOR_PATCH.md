@@ -27,6 +27,19 @@ trail-start price, the Time Lock directions and opportunities, the Matrix %,
 the colour code, and the bid and ask. It also writes the R and trading-window
 settings, so the Python side follows your indicator inputs.
 
+## Time Machine journal and Strategy Tester (added for GB_TimeMachine)
+
+* `GBJournalSetup(i,state);` is called in OnTimer right after
+  `EvaluateSetup(i,now);`. It appends each new Ready setup (every scanner
+  symbol) to `Common\Files\gbsys\timemachine\journal.csv`. Input:
+  `InpJournalReady`.
+* In the Strategy Tester, `OnCalculate` calls `OnTimer()` every
+  `InpRefreshSeconds` of simulated time, a failed `EventSetTimer` no longer
+  stops the indicator, and the quote check does not need a terminal connection.
+  Live behaviour is unchanged.
+
+See [TIME_MACHINE.md](TIME_MACHINE.md).
+
 ## If you change the dashboard indicator
 
 * Apply the same three lines to the new version. If a field was renamed (for

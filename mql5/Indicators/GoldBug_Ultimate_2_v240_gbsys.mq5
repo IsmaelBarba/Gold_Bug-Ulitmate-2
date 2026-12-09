@@ -2024,7 +2024,7 @@ double ComputePower(int row,bool &allUp,bool &allDn,int &used)
    bool Fresh(int row){
       MqlTick t;
       return names[row]!="" && TimeLocal()-packets[row].updated<=MathMax(10,InpRefreshSeconds*70/InpRowsPerTimer)
-         && SymbolInfoTick(names[row],t) && t.time>0 && TerminalInfoInteger(TERMINAL_CONNECTED)
+         && SymbolInfoTick(names[row],t) && t.time>0 && (TerminalInfoInteger(TERMINAL_CONNECTED) || MQLInfoInteger(MQL_TESTER))
          && (TimeTradeServer()-t.time<=InpMaxQuoteAge || !InTradeSession(names[row]));
    }
    bool Get(string sym,BOPacket &p){
@@ -3878,6 +3878,62 @@ void GBExportAll()
    // Atomic swap so readers never see a half-written file.
    FileMove(tmp, FILE_COMMON, "gbsys\\snapshot.json", FILE_COMMON | FILE_REWRITE);
 }
+// ---------------- Time Machine journal (GB_TimeMachine reads this) ----------------
+// Appends one line per Ready setup, for every scanner symbol, to
+//   <Common Files>\gbsys\timemachine\journal.csv
+// Live it is tagged "live"; in the Strategy Tester it is tagged "tester",
+// so a tester run over past months fills the Time Machine with history.
+input group "Time Machine journal"
+input bool   InpJournalReady = true;           // Log every Ready setup to gbsys\timemachine\journal.csv
+
+int      GBJournalSide[64];
+datetime GBJournalEvent[64];
+bool     GBJournalInit = false;
+
+void GBJournalAppend(const string line)
+{
+   FolderCreate("gbsys", FILE_COMMON);
+   FolderCreate("gbsys\\timemachine", FILE_COMMON);
+   int h = FileOpen("gbsys\\timemachine\\journal.csv",
+                    FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON | FILE_SHARE_READ | FILE_SHARE_WRITE);
+   if(h == INVALID_HANDLE) return;
+   if(FileSize(h) == 0)
+      FileWriteString(h, "source,logged,symbol,side,event,entry,stop,target,digits,trigger,profile\r\n");
+   FileSeek(h, 0, SEEK_END);
+   FileWriteString(h, line + "\r\n");
+   FileClose(h);
+}
+
+void GBJournalSetup(const int i, const SetupReading &s)
+{
+   if(!InpJournalReady || i < 0 || i >= 64) return;
+   if(!GBJournalInit)
+   {
+      ArrayInitialize(GBJournalSide, 0);
+      ArrayInitialize(GBJournalEvent, 0);
+      GBJournalInit = true;
+   }
+   if(s.state != SETUP_CONFIRMED || s.side == 0 || s.entry <= 0 || s.stop <= 0)
+   {
+      if(GBJournalEvent[i] == 0) GBJournalSide[i] = 0;   // no event stamp: re-arm when Ready drops
+      return;
+   }
+   if(GBJournalSide[i] == s.side && GBJournalEvent[i] == s.event) return;   // already logged
+   GBJournalSide[i] = s.side;
+   GBJournalEvent[i] = s.event;
+   string sym = Rows[i].Symbol();
+   if(sym == "") return;
+   int d = (int)SymbolInfoInteger(sym, SYMBOL_DIGITS);
+   string trig = s.trigger, prof = ProfileName();
+   StringReplace(trig, ",", ";");
+   StringReplace(prof, ",", ";");
+   string src = (MQLInfoInteger(MQL_TESTER) ? "tester" : "live");
+   GBJournalAppend(src + "," + IntegerToString((long)TimeCurrent()) + "," + sym + "," +
+                   IntegerToString(s.side) + "," + IntegerToString((long)s.event) + "," +
+                   DoubleToString(s.entry, d) + "," + DoubleToString(s.stop, d) + "," +
+                   DoubleToString(s.target, d) + "," + IntegerToString(d) + "," + trig + "," + prof);
+}
+
 #endif
 //==== end gbsys export ====
 // v2.20: entry / stop / target lines for the chart symbol while a setup is live or blocked.
@@ -4004,7 +4060,7 @@ void OnTimer()
    {FMP_Calculate();MeterSample=TimeLocal();dirty=true;}
    for(int i=0;i<RowCount;i++)
    {
-      EvaluateSetup(i,now);SetupReading state=SetupRows[i];int transition=SetupTransition(AlertRows[i],state);
+      EvaluateSetup(i,now);SetupReading state=SetupRows[i];GBJournalSetup(i,state);int transition=SetupTransition(AlertRows[i],state);
       if(state.state!=SetupPrevState[i] || state.side!=SetupPrevSide[i])
       {SetupSince[i]=now;SetupPrevState[i]=state.state;SetupPrevSide[i]=state.side;dirty=true;}
       FillView(i,now);
@@ -4265,7 +4321,7 @@ int OnInit()
    FolderCreate("gbsys",FILE_COMMON); // gbsys export folder
    Capacity=InpRowsPerPage;int selected=SelectedRow();Page=0;
    for(int i=0;i<VisibleCount;i++)if(VisibleRows[i]==selected){Page=i/Capacity;break;}
-   Layout(true);if(!EventSetTimer(InpRefreshSeconds)){Print("Unable to create scanner timer.");return INIT_FAILED;}return INIT_SUCCEEDED;
+   Layout(true);if(!EventSetTimer(InpRefreshSeconds) && !MQLInfoInteger(MQL_TESTER)){Print("Unable to create scanner timer.");return INIT_FAILED;}return INIT_SUCCEEDED;
 }
 void OnDeinit(const int reason){EventKillTimer();for(int i=0;i<RowCount;i++)XuRows[i].Release();if(Prefix!="")ObjectsDeleteAll(0,Prefix);}
 int OnCalculate(const int total,const int prev,const datetime &time[],const double &open[],const double &high[],const double &low[],
@@ -4273,5 +4329,8 @@ int OnCalculate(const int total,const int prev,const datetime &time[],const doub
 {
    // Snapshot only. Historical chart bars do not represent a scanner backtest.
    if(prev==0){ArrayInitialize(B0,EMPTY_VALUE);ArrayInitialize(B1,EMPTY_VALUE);ArrayInitialize(B2,EMPTY_VALUE);ArrayInitialize(B3,EMPTY_VALUE);ArrayInitialize(B4,EMPTY_VALUE);ArrayInitialize(B5,EMPTY_VALUE);ArrayInitialize(B6,EMPTY_VALUE);ArrayInitialize(B7,EMPTY_VALUE);ArrayInitialize(B8,EMPTY_VALUE);ArrayInitialize(B9,EMPTY_VALUE);ArrayInitialize(B10,EMPTY_VALUE);ArrayInitialize(B11,EMPTY_VALUE);ArrayInitialize(B12,EMPTY_VALUE);ArrayInitialize(B13,EMPTY_VALUE);ArrayInitialize(B14,EMPTY_VALUE);ArrayInitialize(B15,EMPTY_VALUE);ArrayInitialize(B16,EMPTY_VALUE);ArrayInitialize(B17,EMPTY_VALUE);ArrayInitialize(B18,EMPTY_VALUE);ArrayInitialize(B19,EMPTY_VALUE);ArrayInitialize(B20,EMPTY_VALUE);ArrayInitialize(B21,EMPTY_VALUE);ArrayInitialize(B22,EMPTY_VALUE);ArrayInitialize(B23,EMPTY_VALUE);ArrayInitialize(B24,EMPTY_VALUE);ArrayInitialize(B25,EMPTY_VALUE);ArrayInitialize(B26,EMPTY_VALUE);ArrayInitialize(B27,EMPTY_VALUE);ArrayInitialize(B28,EMPTY_VALUE);ArrayInitialize(B29,EMPTY_VALUE);ArrayInitialize(B30,EMPTY_VALUE);ArrayInitialize(B31,EMPTY_VALUE);ArrayInitialize(B32,EMPTY_VALUE);ArrayInitialize(B33,EMPTY_VALUE);ArrayInitialize(B34,EMPTY_VALUE);ArrayInitialize(B35,EMPTY_VALUE);ArrayInitialize(B36,EMPTY_VALUE);ArrayInitialize(B37,EMPTY_VALUE);ArrayInitialize(B38,EMPTY_VALUE);ArrayInitialize(B39,EMPTY_VALUE);ArrayInitialize(B40,EMPTY_VALUE);ArrayInitialize(B41,EMPTY_VALUE);ArrayInitialize(B42,EMPTY_VALUE);}
+   // gbsys: indicator timers are unreliable in the Strategy Tester, so drive the scanner from ticks there.
+   if(MQLInfoInteger(MQL_TESTER)){static datetime gb_tester_last=0;datetime gb_tnow=TimeCurrent();
+      if(gb_tester_last==0 || gb_tnow-gb_tester_last>=InpRefreshSeconds){gb_tester_last=gb_tnow;OnTimer();return total;}}
    Snapshot();return total;
 }
