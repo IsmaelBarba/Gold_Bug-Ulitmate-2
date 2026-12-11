@@ -395,9 +395,15 @@ def candidates(s: Sym, meter_sc, meter_st, t_from, t_to):
     if fx:
         sc = meter_sc[s.name].reindex(T).to_numpy() if s.name in meter_sc else np.full(len(T), np.nan)
         bs = meter_st[s.name[:3]].reindex(T).to_numpy(); qs = meter_st[s.name[3:]].reindex(T).to_numpy()
+    # skip 15 days after any data gap longer than 5 days (indicators need to warm up again)
+    tt = m5["time"].to_numpy()
+    gap_end = tt[1:][np.diff(tt) > 5 * 86400]
+    blocked = np.zeros(len(T), dtype=bool)
+    for ge in gap_end:
+        blocked |= (T >= ge) & (T < ge + 15 * 86400)
     rows = []
     for d in range(len(drow)):
-        if T[d] < t_from or T[d] >= t_to:
+        if T[d] < t_from or T[d] >= t_to or blocked[d]:
             continue
         for boxf in (True, False):
             st = mx[boxf]
@@ -679,7 +685,7 @@ def main():
     for nm in cands:
         s = syms[nm]
         start = int(s.m5["time"].iloc[0]) + 15 * 86400
-        per = max(60, int(len(cands[nm]) / 4))
+        per = min(3000, max(60, int(len(cands[nm]) / 4)))
         base += baseline(s, rng, per, max(t_from, start), t_to)
     st = stats(base); st["variant"] = "Random entries (same stop and exits)"; summary.append(st); allt += base
     print(f"{'Random entries':45s} n={st['n']:5d} win={st['win']:.2f} avgR={st['avgR']:+.3f} pf={st['pf']:.2f} | 2R fixed avg={st['fixed_avgR']:+.3f}")
@@ -692,6 +698,11 @@ def main():
     fw = tdf.groupby("variant")[["fwd1h", "fwd4h", "fwd24h"]].mean()
     summary = [dict(x, **{k: float(fw.loc[x["variant"], k]) for k in fw.columns}) if x["variant"] in fw.index else x for x in summary]
     allt = tdf.to_dict("records")
+    tdf["year"] = pd.to_datetime(tdf["T"], unit="s").dt.year
+    by_year = tdf.groupby(["variant", "year"]).r.agg(["count", "mean", "sum"]).reset_index()
+    by_year.to_csv(os.path.join(a.out, "by_year.csv"), index=False)
+    by_sym = tdf.groupby(["variant", "sym"]).r.agg(["count", "mean", "sum"]).reset_index()
+    by_sym.to_csv(os.path.join(a.out, "by_symbol.csv"), index=False)
     pd.DataFrame(summary).to_csv(os.path.join(a.out, "summary.csv"), index=False)
     pd.DataFrame(allt).to_csv(os.path.join(a.out, "trades.csv"), index=False)
     # gate pass rates among fresh, box-filtered candidates (one per event)

@@ -18,3 +18,13 @@ Variants: a ladder that adds one filter at a time to the raw Matrix signal, and
 
 Not modelled: CFB gate (off by default), session filter (off), live-tick timing
 inside the M15 bar (the decision price is the open of the next M15 bar).
+
+## Classic methods and combinations
+
+`python -m backtest.compare <history folder> <output folder> --matrix-candidates <matrix output>/candidates.csv.gz`
+
+Scores the Matrix, the GoldBug full setup and ten classic methods (Stochastic, Williams %R,
+Bollinger %B, Donchian/Turtle 20 and 55 day, Darvas, London and New York opening ranges,
+Elder Triple Screen, H4+H1+M15 20-bar break, TTM Squeeze, NR7) with identical exits, window and
+spread filter, then every pair and triple of them (ranked on data before `--split`, checked after).
+Needs `numba`. M1 MT5 exports convert to the M5 input with a short groupby (see the thread notes).
