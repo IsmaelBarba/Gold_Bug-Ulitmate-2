@@ -93,6 +93,8 @@ def load_base(data_dir, name):
         df = pd.read_csv(p)
     df = df.dropna().sort_values("time").drop_duplicates("time").reset_index(drop=True)
     df["time"] = df["time"].astype(np.int64)
+    if os.environ.get("GB_DATA_FROM"):      # trim history (the M1 profile does not fit in memory over six years)
+        df = df[df["time"] >= int(pd.Timestamp(os.environ["GB_DATA_FROM"]).timestamp())].reset_index(drop=True)
     if BASE > 300:
         g = df.groupby(bar_start(df["time"].to_numpy(), BASE), sort=True)
         df = pd.DataFrame({"time": g["time"].first().index.to_numpy(), "open": g["open"].first().to_numpy(),

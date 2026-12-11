@@ -724,36 +724,37 @@ def main():
     variants.append(("Matrix + box + fresh + window only", {"box", "fresh", "window"}))
     variants.append(("Matrix filters + window (no gates)", {"box", "fresh", "ext_ok", "window"}))
     variants.append(("Matrix filters + anti-spike + window", {"box", "fresh", "ext_ok", "dist", "hold", "body", "spread_ok", "window"}))
+    # candidates first (the classic-method and exit studies read them), then free them
+    cdf = pd.concat(list(cands.values()), ignore_index=True)
+    cdf.to_csv(os.path.join(a.out, "candidates.csv.gz"), index=False, compression="gzip")
+    meta = dict(symbols=list(cands), first=int(cdf["T"].min()) if len(cdf) else None,
+                last=int(cdf["T"].max()) if len(cdf) else None, profile=PROFILE, roles=describe())
+    json.dump(meta, open(os.path.join(a.out, "meta.json"), "w"))
+    del cdf
     allt = []; summary = []
     for label, flags in variants:
         tr = run_variant(cands, sims, flags, label)
-        st = stats(tr); st["variant"] = label; summary.append(st); allt += tr
+        st = stats(tr); st["variant"] = label; summary.append(st); allt.append(pd.DataFrame(tr)); del tr
         print(f"{label:45s} n={st.get('n',0):5d} win={st.get('win',0):.2f} avgR={st.get('avgR',0):+.3f} "
               f"totR={st.get('totR',0):+.1f} pf={st.get('pf',0):.2f} | 2R fixed avg={st.get('fixed_avgR',0):+.3f}", flush=True)
-    st = stats(base); st["variant"] = "Random entries (same stop and exits)"; summary.append(st); allt += base
+    st = stats(base); st["variant"] = "Random entries (same stop and exits)"; summary.append(st); allt.append(pd.DataFrame(base)); del base
     print(f"{'Random entries':45s} n={st['n']:5d} win={st['win']:.2f} avgR={st['avgR']:+.3f} pf={st['pf']:.2f} | 2R fixed avg={st['fixed_avgR']:+.3f}")
     # directional edge: side-signed move after 1, 4, 24 h in H1 ATR, for each variant's entries
-    tdf = pd.DataFrame(allt)
+    cache.clear(); cands.clear()
+    tdf = pd.concat(allt, ignore_index=True); del allt
     for hrs in (1, 4, 24):
         col = f"fwd{hrs}h"; tdf[col] = np.nan
         for nm, g in tdf.groupby("sym"):
             tdf.loc[g.index, col] = forward_edge(syms[nm], g["T"].to_numpy(), g["side"].to_numpy(), hrs)
     fw = tdf.groupby("variant")[["fwd1h", "fwd4h", "fwd24h"]].mean()
     summary = [dict(x, **{k: float(fw.loc[x["variant"], k]) for k in fw.columns}) if x["variant"] in fw.index else x for x in summary]
-    allt = tdf.to_dict("records")
     tdf["year"] = pd.to_datetime(tdf["T"], unit="s").dt.year
     by_year = tdf.groupby(["variant", "year"]).r.agg(["count", "mean", "sum"]).reset_index()
     by_year.to_csv(os.path.join(a.out, "by_year.csv"), index=False)
     by_sym = tdf.groupby(["variant", "sym"]).r.agg(["count", "mean", "sum"]).reset_index()
     by_sym.to_csv(os.path.join(a.out, "by_symbol.csv"), index=False)
     pd.DataFrame(summary).to_csv(os.path.join(a.out, "summary.csv"), index=False)
-    pd.DataFrame(allt).to_csv(os.path.join(a.out, "trades.csv"), index=False)
-    # gate pass rates among fresh, box-filtered candidates (one per event)
-    cdf = pd.concat(list(cands.values()), ignore_index=True)
-    cdf.to_csv(os.path.join(a.out, "candidates.csv.gz"), index=False, compression="gzip")
-    meta = dict(symbols=list(cands), first=int(cdf["T"].min()) if len(cdf) else None,
-                last=int(cdf["T"].max()) if len(cdf) else None, profile=PROFILE, roles=describe())
-    json.dump(meta, open(os.path.join(a.out, "meta.json"), "w"))
+    tdf.drop(columns=["year"]).to_csv(os.path.join(a.out, "trades.csv"), index=False)
 
 
 if __name__ == "__main__":
