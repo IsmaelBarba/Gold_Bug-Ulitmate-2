@@ -4,6 +4,8 @@
   * at `breakeven_r` (1R): stop to entry (+ a few points)
   * from `trail_start_r` (2R): trail just beyond the last `trail_bars` candles
     of the stop timeframe (H2 by default)
+  * v2.50 add-on (`close_on_opposite_break`, on by default): when the GoldBug Matrix breaks
+    against the position, suggest closing it (in the 6-year test this helped every entry type)
 Suggestions appear as buttons; with `auto_send_modifies` they are sent through
 the execution module.
 """
@@ -61,6 +63,13 @@ class ExitPlannerModule(Module):
             init = stops.get(str(p.ticket), {}).get("sl") or p.sl or None
             plan = plan_position(p, init, acct.symbols.get(p.symbol), cfg)
             actions = []
+            row = ctx.snapshot.row(p.symbol) if ctx.snapshot else None
+            if self.cfg.get("close_on_opposite_break", True) and row is not None and row.matrix_side == -p.side:
+                plan["stage"] = "Matrix broke against: close"
+                close = {"action": "CLOSE", "ticket": p.ticket, "symbol": p.symbol}
+                actions.append({"label": "Close (Matrix broke against)", "module": "execution", "action": "send", "payload": close})
+                ctx.notify(f"{p.symbol} #{p.ticket}: Matrix broke {'down' if p.side == 1 else 'up'} against the trade, consider closing",
+                           "alert", self.key, f"opp:{p.ticket}")
             if plan["new_sl"] is not None:
                 mod = {"action": "MODIFY", "ticket": p.ticket, "symbol": p.symbol, "sl": plan["new_sl"], "tp": p.tp or 0}
                 modifies.append(mod)
