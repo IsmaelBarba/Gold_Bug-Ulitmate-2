@@ -23,7 +23,11 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-M5, M15, M30, H1, H2, H4, D1 = 300, 900, 1800, 3600, 7200, 14400, 86400
+from .tfprofile import BASE, METER_TF, PROFILE, ROLE, bar_start, describe, hours, load_base, warm_days
+
+# Timeframe roles. In the base profile (GB_TF_PROFILE=M15) these are the real M5..D1; other profiles shift them.
+M5, M15, M30, H1, H2, H4, D1 = (ROLE[k] for k in ("M5", "M15", "M30", "H1", "H2", "H4", "D1"))
+REAL_DAY = 86400
 
 # ---- GoldBug inputs (v2.40 defaults as shipped in the user's file) ----
 SLOTS = [(H1, 16, True), (H4, 2, True), (H1, 8, True), (M15, 16, False)]  # tf, lookback, live
@@ -57,6 +61,8 @@ CURRENCIES = ["USD", "EUR", "GBP", "CHF", "JPY", "CAD", "AUD", "NZD"]
 SCANNER = ["EURUSD", "GBPUSD", "USDJPY", "USDCAD", "AUDUSD", "NZDUSD", "EURGBP", "EURJPY", "GBPJPY", "AUDJPY",
            "NZDJPY", "CADJPY", "EURAUD", "EURCAD", "EURNZD", "GBPAUD", "GBPCAD", "GBPNZD", "AUDCAD", "AUDNZD",
            "NZDCAD", "XAUUSD", "NAS100"]
+if os.environ.get("GB_SYMBOLS"):
+    SCANNER = os.environ["GB_SYMBOLS"].split(",")
 
 # Typical retail spreads, used only when the data has no spread column values.
 DEFAULT_SPREAD = {"EURUSD": 1.0, "GBPUSD": 1.3, "USDJPY": 1.2, "USDCAD": 1.6, "AUDUSD": 1.2, "NZDUSD": 1.8,
@@ -87,7 +93,7 @@ class TF:
 
     def __init__(self, m5: pd.DataFrame, sec: int):
         t = m5["time"].to_numpy()
-        start = (t // sec) * sec
+        start = bar_start(t, sec)
         self.sec = sec
         self.row_start = start
         g = pd.Series(start)
@@ -126,6 +132,12 @@ class TF:
         self.gann = gann
         self.avg_h3 = pd.Series(self.h).rolling(HILO).mean().to_numpy()   # avg of k-2..k
         self.avg_l3 = pd.Series(self.l).rolling(HILO).mean().to_numpy().copy()
+
+    def slim(self):
+        """Drop the per-row arrays once decisions are built (keeps closed bars and indicators)."""
+        for k in ("row_start", "run_open", "run_high", "run_low", "same_prev"):
+            setattr(self, k, None)
+        return self
 
     def roll(self, L):
         if L not in self._roll:
@@ -170,21 +182,28 @@ def load(path, name):
 
 
 # --------------------------------------------------------------------------------------------
-def meter_frame(syms: dict, dec_times: np.ndarray):
-    """Pair score and bucket of the live D1 bar for the 28 basket pairs at each decision time."""
+def meter_frame(syms, dec_times: np.ndarray, loader=None):
+    """Pair score and bucket of the live D1 bar (W1 on the D1 profile) for the 28 basket pairs at each decision.
+    With a loader, pairs are read one at a time (low timeframes do not fit in memory all at once)."""
     score = {}; bucket = {}
     for p in BASKET:
-        if p not in syms:
+        if loader is not None:
+            df = loader(p)
+            if df is None:
+                continue
+            s = Sym(p, df); s.tfs[METER_TF] = TF(df, METER_TF)
+        elif p not in syms:
             continue
-        s = syms[p]
-        d1 = s.tfs[D1]
+        else:
+            s = syms[p]
+        d1 = s.tfs[METER_TF]
         t = s.m5["time"].to_numpy()
         # decision row: first M5 row at or after T, accepted only if it is within 15 min and the same day
         row = np.searchsorted(t, dec_times, side="left")
         okr = row < len(t)
         rowc = np.minimum(row, len(t) - 1)
         P = s.m5["open"].to_numpy()[rowc]
-        same_day = (t[rowc] // D1) == (dec_times // D1)
+        same_day = bar_start(t[rowc], METER_TF) == bar_start(dec_times, METER_TF)
         near = (t[rowc] - dec_times) < M15
         o, h, l = d1.live(rowc, P)
         rng = h - l
@@ -361,6 +380,8 @@ def ny_window_ok(T):
     inside = (wm >= 1 * 1440 + 19 * 60 + 60) & (wm < 5 * 1440 + 8 * 60)
     cm = (mins - 60) % 1440
     paused = (cm >= 14 * 60) & (cm < 19 * 60)
+    if M15 >= REAL_DAY:
+        return np.ones(len(wm), dtype=bool)    # daily decisions open at 17:00 NY, inside the pause: no session rule
     return inside & ~paused
 
 
@@ -400,7 +421,7 @@ def candidates(s: Sym, meter_sc, meter_st, t_from, t_to):
     gap_end = tt[1:][np.diff(tt) > 5 * 86400]
     blocked = np.zeros(len(T), dtype=bool)
     for ge in gap_end:
-        blocked |= (T >= ge) & (T < ge + 15 * 86400)
+        blocked |= (T >= ge) & (T < ge + warm_days(15) * 86400)
     rows = []
     for d in range(len(drow)):
         if T[d] < t_from or T[d] >= t_to or blocked[d]:
@@ -470,13 +491,16 @@ def baseline(s: Sym, rng, n, t_from, t_to):
     return out
 
 
+hours_ = hours
+
+
 def forward_edge(s: Sym, Ts, sides, hours):
     """Side-signed move from the decision price after `hours`, in H1 ATR(14) units."""
     m5 = s.m5; t = m5["time"].to_numpy(); o = m5["open"].to_numpy()
     h1 = s.tfs[H1]
-    i0 = np.searchsorted(t, Ts); i1 = np.searchsorted(t, Ts + hours * 3600)
+    i0 = np.searchsorted(t, Ts); i1 = np.searchsorted(t, Ts + hours_(hours))
     ok = i1 < len(t)
-    n = h1.closed_count(np.minimum(i0, len(t) - 1)); atr = take(h1.atr14, n - 1)
+    n = np.searchsorted(h1.s, bar_start(t[np.minimum(i0, len(t) - 1)], H1), side="left"); atr = take(h1.atr14, n - 1)
     v = np.where(ok, sides * (o[np.minimum(i1, len(t) - 1)] - o[np.minimum(i0, len(t) - 1)]) / atr, np.nan)
     return v
 
@@ -492,15 +516,16 @@ def simulate(s: Sym, row, side, entry, stop):
     h2 = s.tfs[H2]
     risk = side * (entry - stop)
     T0 = t[row]
-    horizon = T0 + HORIZON_H * 3600
-    n2 = np.searchsorted(h2.s, (T0 // H2) * H2, side="left")
+    horizon = T0 + hours(HORIZON_H)
+    c0 = bar_start(T0, H2)
+    n2 = np.searchsorted(h2.s, c0, side="left")
     buf = SWING_BUF_ATR * (h2.atr14[n2 - 1] if n2 >= 1 and not math.isnan(h2.atr14[n2 - 1]) else 0.0)
     sl = stop; be = False; trailing = False
     mfe = 0.0; mae = 0.0
     cand = -1; run_lo = math.inf; run_hi = -math.inf
     # trail candle starts with the M5 bars of the current H2 candle before entry
     i = row
-    while i > 0 and t[i - 1] >= (T0 // H2) * H2:
+    while i > 0 and t[i - 1] >= c0:
         i -= 1
     res = {"r": None, "out": None, "exit_t": None, "fixed": None, "mfe": 0, "mae": 0}
     fixed = None
@@ -509,7 +534,7 @@ def simulate(s: Sym, row, side, entry, stop):
     while k < N and t[k] < horizon:
         sp = (spread_col[k] * point if spread_col[k] > 0 else dflt) if side == -1 else 0.0
         hi = h[k] + sp; lo = l[k] + sp
-        cs = (t[k] // H2) * H2
+        cs = bar_start(t[k], H2)
         if cs != cand:
             cand = cs; run_lo = math.inf; run_hi = -math.inf
         run_lo = min(run_lo, lo); run_hi = max(run_hi, hi)
@@ -564,6 +589,8 @@ def run_variant(cands_by_sym, sims, flags: set, label: str):
     """Walk decisions in order per symbol; one trade per pair per direction; one trade per breakout event."""
     trades = []
     for sym, rows in cands_by_sym.items():
+        if isinstance(rows, pd.DataFrame):
+            rows = rows.to_dict("records")          # candidates are kept as frames to save memory on low timeframes
         box = "box" in flags
         open_until = {1: -1, -1: -1}
         last_event = {1: None, -1: None}
@@ -612,6 +639,35 @@ def stats(tr):
                 avg_mfe=float(np.mean([x["mfe"] for x in tr])), buys=int(sum(1 for x in tr if x["side"] == 1)))
 
 
+FRAMES = sorted({M5, M15, M30, H1, H2, H4, D1, METER_TF})
+
+
+def load_sym(data, nm):
+    df = load_base(data, nm)
+    if df is None:
+        return None
+    s = Sym(nm, df)
+    for sec in FRAMES:
+        s.tfs[sec] = TF(df, sec)
+    return s
+
+
+def slim(s: Sym, keep=(H1, H2)):
+    s.tfs = {k: v.slim() for k, v in s.tfs.items() if k in keep}
+    return s
+
+
+def meter_for(data, names):
+    """Decision times (union over `names`) and the meter at each of them, reading pairs one at a time."""
+    ts = []
+    for nm in names:
+        df = load_base(data, nm)
+        if df is not None:
+            ts.append(np.unique(bar_start(df["time"].to_numpy(), M15)))
+    all_t = np.unique(np.concatenate(ts))
+    return meter_frame(None, all_t, loader=lambda p: load_base(data, p))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("data"); ap.add_argument("out")
@@ -619,30 +675,24 @@ def main():
     ap.add_argument("--symbols", default=",".join(SCANNER))
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
-    names = sorted({*a.symbols.split(","), *BASKET})
-    syms = {}
-    for nm in names:
-        p = os.path.join(a.data, f"{nm}_M5.csv")
-        if not os.path.exists(p):
-            print("missing", nm); continue
-        df = load(p, nm)
-        s = Sym(nm, df)
-        for sec in (M5, M15, M30, H1, H2, H4, D1):
-            s.tfs[sec] = TF(df, sec)
-        syms[nm] = s
-        print("loaded", nm, len(df), flush=True)
-    all_t = np.unique(np.concatenate([s.tfs[M15].s for s in syms.values()]))
-    msc, mst = meter_frame(syms, all_t)
+    print("profile", PROFILE, describe(), flush=True)
+    scan = [x for x in a.symbols.split(",")]
+    msc, mst = meter_for(a.data, scan)
+    print("meter done", flush=True)
     t_from = int(pd.Timestamp(a.dfrom).timestamp()) if a.dfrom else 0
     t_to = int(pd.Timestamp(a.dto).timestamp()) if a.dto else 2 ** 62
-    # warm-up: skip the first 15 days of each file (EMA seeding, H4 boxes)
-    cands = {}
-    for nm in a.symbols.split(","):
-        if nm not in syms:
-            continue
-        s = syms[nm]
-        start = int(s.m5["time"].iloc[0]) + 15 * 86400
-        cands[nm] = candidates(s, msc, mst, max(t_from, start), t_to)
+    # warm-up: skip the first 15 days of each file (EMA seeding, H4 boxes), scaled with the profile
+    rng = np.random.default_rng(7)
+    cands = {}; syms = {}; base = []
+    for nm in scan:
+        s = load_sym(a.data, nm)
+        if s is None:
+            print("missing", nm); continue
+        start = int(s.m5["time"].iloc[0]) + int(warm_days(15) * 86400)
+        cands[nm] = pd.DataFrame(candidates(s, msc, mst, max(t_from, start), t_to))
+        per = min(3000, max(60, int(len(cands[nm]) / 4)))
+        base += baseline(s, rng, per, max(t_from, start), t_to)
+        syms[nm] = slim(s)
         print("candidates", nm, len(cands[nm]), flush=True)
     cache = {}
 
@@ -680,13 +730,6 @@ def main():
         st = stats(tr); st["variant"] = label; summary.append(st); allt += tr
         print(f"{label:45s} n={st.get('n',0):5d} win={st.get('win',0):.2f} avgR={st.get('avgR',0):+.3f} "
               f"totR={st.get('totR',0):+.1f} pf={st.get('pf',0):.2f} | 2R fixed avg={st.get('fixed_avgR',0):+.3f}", flush=True)
-    rng = np.random.default_rng(7)
-    base = []
-    for nm in cands:
-        s = syms[nm]
-        start = int(s.m5["time"].iloc[0]) + 15 * 86400
-        per = min(3000, max(60, int(len(cands[nm]) / 4)))
-        base += baseline(s, rng, per, max(t_from, start), t_to)
     st = stats(base); st["variant"] = "Random entries (same stop and exits)"; summary.append(st); allt += base
     print(f"{'Random entries':45s} n={st['n']:5d} win={st['win']:.2f} avgR={st['avgR']:+.3f} pf={st['pf']:.2f} | 2R fixed avg={st['fixed_avgR']:+.3f}")
     # directional edge: side-signed move after 1, 4, 24 h in H1 ATR, for each variant's entries
@@ -706,10 +749,10 @@ def main():
     pd.DataFrame(summary).to_csv(os.path.join(a.out, "summary.csv"), index=False)
     pd.DataFrame(allt).to_csv(os.path.join(a.out, "trades.csv"), index=False)
     # gate pass rates among fresh, box-filtered candidates (one per event)
-    cdf = pd.DataFrame([c for v in cands.values() for c in v])
+    cdf = pd.concat(list(cands.values()), ignore_index=True)
     cdf.to_csv(os.path.join(a.out, "candidates.csv.gz"), index=False, compression="gzip")
-    meta = dict(symbols=list(cands), first=int(min(c["T"] for v in cands.values() for c in v)) if len(cdf) else None,
-                last=int(max(c["T"] for v in cands.values() for c in v)) if len(cdf) else None)
+    meta = dict(symbols=list(cands), first=int(cdf["T"].min()) if len(cdf) else None,
+                last=int(cdf["T"].max()) if len(cdf) else None, profile=PROFILE, roles=describe())
     json.dump(meta, open(os.path.join(a.out, "meta.json"), "w"))
 
 

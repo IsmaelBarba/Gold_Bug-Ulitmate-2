@@ -23,12 +23,13 @@ from numba import njit
 
 from .compare import build_states, sim_all, walk
 from .matrix_bt import (BASKET, D1, H1, H2, H4, M5, M15, M30, SCANNER, SWING_BUF_ATR, Sym, TF, MAX_SPREAD_RISK,
-                        default_spread, load, meter_frame, ny_window_ok, pip_of, take)
+                        default_spread, load, meter_frame, ny_window_ok, pip_of, take, load_sym, meter_for)
+from .tfprofile import PROFILE, describe, hours, warm_days
 
 
 @njit(cache=True)
 def sim_rule(t, h, l, c, spr5, rows, sides, entries, stops, bufs, atrs,
-             tp_r, be_r, be_lock, trail_mode, trail_start, trail_k, horizon, part_r, part_frac):
+             tp_r, be_r, be_lock, trail_mode, trail_start, trail_k, horizon, part_r, part_frac, h2tf=7200, h1tf=3600):
     """trail_mode 0 none, 1 beyond current H2 candle, 2 chandelier k x H1 ATR from the best price, 3 beyond current H1 candle.
     be_lock: R locked in when breakeven triggers (0 = entry). part_r > 0: close part_frac at part_r."""
     n = len(rows)
@@ -40,8 +41,9 @@ def sim_rule(t, h, l, c, spr5, rows, sides, entries, stops, bufs, atrs,
         if not (risk > 0) or math.isnan(risk):
             continue
         T0 = t[row]; hz = T0 + horizon
-        tf = 7200 if trail_mode == 1 else 3600
-        cand0 = (T0 // tf) * tf
+        tf = h2tf if trail_mode == 1 else h1tf
+        off = 4 * 86400 if tf >= 604800 else 0
+        cand0 = ((T0 - off) // tf) * tf + off
         i = row
         while i > 0 and t[i - 1] >= cand0:
             i -= 1
@@ -53,7 +55,7 @@ def sim_rule(t, h, l, c, spr5, rows, sides, entries, stops, bufs, atrs,
         while k < N and t[k] < hz:
             sp = spr5[k] if side == -1 else 0.0
             hi = h[k] + sp; lo = l[k] + sp
-            cs = (t[k] // tf) * tf
+            cs = ((t[k] - off) // tf) * tf + off
             if cs != cand:
                 cand = cs; run_lo = 1e300; run_hi = -1e300
             if lo < run_lo:
@@ -116,26 +118,18 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     t0 = time.time()
-    syms = {}
-    for nm in sorted({*SCANNER, *BASKET}):
-        p = os.path.join(a.data, f"{nm}_M5.csv")
-        if not os.path.exists(p):
-            continue
-        df = load(p, nm); s = Sym(nm, df)
-        for sec in (M5, M15, M30, H1, H2, H4, D1):
-            s.tfs[sec] = TF(df, sec)
-        syms[nm] = s
-    all_t = np.unique(np.concatenate([s.tfs[M15].s for s in syms.values()]))
-    msc, mst = meter_frame(syms, all_t)
+    print("profile", PROFILE, describe(), flush=True)
+    msc, mst = meter_for(a.data, SCANNER)
     cd = pd.read_csv(a.matrix_candidates); cd = cd[cd.box]
     gb = cd[cd[["fresh", "ext_ok", "xu", "locks", "dots", "pair", "cur", "dist", "hold", "body", "spread_ok"]].all(axis=1)]
     split = int(pd.Timestamp(a.split).timestamp())
     rng = np.random.default_rng(11)
     per = {}
     for nm in SCANNER:
-        if nm not in syms:
+        s = load_sym(a.data, nm)
+        if s is None:
             continue
-        s = syms[nm]; m5 = s.m5; t = m5["time"].to_numpy()
+        m5 = s.m5; t = m5["time"].to_numpy()
         drow, T, P, st = build_states(s, msc, mst, gb[gb.sym == nm])
         point = pip_of(nm) / 10 if nm not in ("XAUUSD", "NAS100") else (0.01 if nm == "XAUUSD" else 0.1)
         spr5 = m5["spread"].to_numpy() * point
@@ -148,14 +142,15 @@ def main():
         h1 = s.tfs[H1]; a1 = take(h1.atr14, h1.closed_count(drow) - 1)
         e_b = P + spr; s_b = lo3 - buf; e_s = P; s_s = hi3 + buf + spr
         gap_end = t[1:][np.diff(t) > 5 * 86400]
-        okw = T >= t[0] + 20 * 86400
+        wd = int(warm_days(20) * 86400)
+        okw = T >= t[0] + wd
         for ge in gap_end:
-            okw &= ~((T >= ge) & (T < ge + 20 * 86400))
+            okw &= ~((T >= ge) & (T < ge + wd))
         win = ny_window_ok(T) & okw & ~np.isnan(a1)
         H, L, C = m5["high"].to_numpy(), m5["low"].to_numpy(), m5["close"].to_numpy()
         ones = np.ones(len(drow), dtype=np.int64)
-        Rb, Fb, Xb = sim_all(t, H, L, C, spr5, drow.astype(np.int64), ones, e_b, s_b, buf, 72 * 3600, 1.0, 2.0)
-        Rs, Fs, Xs = sim_all(t, H, L, C, spr5, drow.astype(np.int64), -ones, e_s, s_s, buf, 72 * 3600, 1.0, 2.0)
+        Rb, Fb, Xb = sim_all(t, H, L, C, spr5, drow.astype(np.int64), ones, e_b, s_b, buf, hours(72), 1.0, 2.0, H2)
+        Rs, Fs, Xs = sim_all(t, H, L, C, spr5, drow.astype(np.int64), -ones, e_s, s_s, buf, hours(72), 1.0, 2.0, H2)
         spb = spr <= MAX_SPREAD_RISK * (e_b - s_b); sps = spr <= MAX_SPREAD_RISK * (s_s - e_s)
         sets = {}
         for key in ("GB_FULL", "MATRIX"):
@@ -173,6 +168,7 @@ def main():
         ss = rng.choice(np.array([1, -1]), size=len(dd))
         keep = np.where(ss == 1, spb[dd], sps[dd])
         sets["RANDOM"] = (dd[keep], ss[keep].astype(np.int64))
+        del s
         per[nm] = dict(t=t, H=H, L=L, C=C, spr5=spr5, drow=drow, T=T, P=P, spr=spr, lo3=lo3, hi3=hi3, buf=buf, a1=a1, sets=sets)
         print(nm, {k: len(v[0]) for k, v in sets.items()}, f"{time.time() - t0:.0f}s", flush=True)
 
@@ -224,7 +220,7 @@ def main():
                     stop = np.where(ss == 1, entry - rule["sm"] * d["a1"][dd], entry + rule["sm"] * d["a1"][dd])
                 R, MF, HOLD = sim_rule(d["t"], d["H"], d["L"], d["C"], d["spr5"], d["drow"][dd].astype(np.int64), ss, entry, stop,
                                        d["buf"][dd], d["a1"][dd], rule["tp"], rule["be"], rule["be_lock"], rule["trail"],
-                                       rule["trail_start"], rule["trail_k"], rule["hours"] * 3600, rule["part_r"], rule["part_frac"])
+                                       rule["trail_start"], rule["trail_k"], hours(rule["hours"]), rule["part_r"], rule["part_frac"], H2, H1)
                 Rs_.append(R); Ts_.append(d["T"][dd]); Hs_.append(HOLD)
             R = np.concatenate(Rs_); Tt = np.concatenate(Ts_); Ho = np.concatenate(Hs_)
             ok = ~np.isnan(R); R = R[ok]; Tt = Tt[ok]; Ho = Ho[ok]

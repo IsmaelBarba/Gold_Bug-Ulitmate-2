@@ -32,7 +32,8 @@ from numba import njit
 from .compare import build_states
 from .exits import sim_rule
 from .matrix_bt import (BASKET, D1, H1, H2, H4, M5, M15, M30, SCANNER, SWING_BUF_ATR, Sym, TF, MAX_SPREAD_RISK,
-                        default_spread, load, matrix_states, meter_frame, ny_window_ok, pip_of, take)
+                        default_spread, load, matrix_states, meter_frame, ny_window_ok, pip_of, take, load_sym)
+from .tfprofile import PROFILE, describe, hours, warm_days
 
 
 @njit(cache=True)
@@ -66,6 +67,12 @@ def sim_channel(t, o, h, l, c, spr5, rows, sides, entries, stops, lvl_b, lvl_s, 
     return R, HOLD
 
 
+def bar_index(tf, rows_t):
+    """Index of the bar of `tf` that holds each time (works on slimmed frames)."""
+    from .tfprofile import bar_start
+    return np.searchsorted(tf.s, bar_start(rows_t, tf.sec), side="left")
+
+
 def prep(s: Sym, msc, mst):
     m5 = s.m5; t = m5["time"].to_numpy(); nm = s.name
     m15 = s.tfs[M15]
@@ -81,9 +88,10 @@ def prep(s: Sym, msc, mst):
     h1 = s.tfs[H1]; n1 = h1.closed_count(drow); a1 = take(h1.atr14, n1 - 1)
     n15 = m15.closed_count(drow)
     gap_end = t[1:][np.diff(t) > 5 * 86400]
-    okw = T >= t[0] + 60 * 86400
+    wd = int(warm_days(60) * 86400)
+    okw = T >= t[0] + wd
     for ge in gap_end:
-        okw &= ~((T >= ge) & (T < ge + 60 * 86400))
+        okw &= ~((T >= ge) & (T < ge + wd))
     win = ny_window_ok(T) & okw & ~np.isnan(a1) & (a1 > 0)
     # ---- triggers: (side, edge) at each decision where a break starts ----
     mx = matrix_states(s, drow, T, P)
@@ -105,7 +113,8 @@ def prep(s: Sym, msc, mst):
     states = dict(MATRIX=side_m)
     return dict(t=t, o=m5["open"].to_numpy(), H=m5["high"].to_numpy(), L=m5["low"].to_numpy(), C=m5["close"].to_numpy(),
                 spr5=spr5, drow=drow, T=T, P=P, spr=spr, lo3=lo3, hi3=hi3, buf=buf, a1=a1, win=win, n15=n15,
-                m15=m15, trig=trig, states=states, d1=s.tfs[D1], h1=h1)
+                m15=m15.slim(), trig=trig, states=states, d1n=s.tfs[D1].closed_count(drow), d1live=s.tfs[D1].live(drow, P),
+                d1n_rows=s.tfs[D1].closed_count(np.arange(len(t))), d1=s.tfs[D1].slim())
 
 
 def ny_min(T):
@@ -159,15 +168,15 @@ def soup_daily(d, with_matrix):
     """Raschke's Turtle Soup on D1: today trades through the prior 20-day low (made >= 4 days ago), then
     price is back above that low -> buy (mirror for sells), stop just beyond today's extreme. Once per day per side."""
     d1 = d["d1"]; T = d["T"]; P = d["P"]; a1 = d["a1"]; spr = d["spr"]
-    nd = d1.closed_count(d["drow"])
+    nd = d["d1n"]
     lows = pd.Series(d1.l); highs = pd.Series(d1.h)
     low20 = lows.rolling(20).min().to_numpy(); high20 = highs.rolling(20).max().to_numpy()
     age_lo = lows.rolling(20).apply(lambda x: 19 - int(np.argmin(x)), raw=True).to_numpy()
     age_hi = highs.rolling(20).apply(lambda x: 19 - int(np.argmax(x)), raw=True).to_numpy()
     L20 = take(low20, nd - 1); H20 = take(high20, nd - 1); AL = take(age_lo, nd - 1); AH = take(age_hi, nd - 1)
-    o, hh, ll = d1.live(d["drow"], P)
+    o, hh, ll = d["d1live"]
     D, S, NS = [], [], []
-    day = T // 86400; done = {}
+    day = nd; done = {}                  # one "day" = one bar of the D1 role
     for i in range(len(T)):
         if math.isnan(L20[i]):
             continue
@@ -186,7 +195,7 @@ def soup_daily(d, with_matrix):
 
 def daily_trend(d, N_in, N_out, with_matrix):
     d1 = d["d1"]; T = d["T"]; P = d["P"]; spr = d["spr"]; drow = d["drow"]; t = d["t"]
-    nd = d1.closed_count(drow)
+    nd = d["d1n"]
     hin = take(pd.Series(d1.h).rolling(N_in).max().to_numpy(), nd - 1)
     lin = take(pd.Series(d1.l).rolling(N_in).min().to_numpy(), nd - 1)
     pc = np.r_[d1.c[0], d1.c[:-1]]
@@ -202,11 +211,11 @@ def daily_trend(d, N_in, N_out, with_matrix):
     entry = np.where(S == 1, P[ev] + spr[ev], P[ev])
     stop = entry - S * 2 * Nv[ev]
     # exit channel per M5 row from closed D1 bars
-    ndm = d1.closed_count(np.arange(len(t)))
+    ndm = d["d1n_rows"]
     lvl_b = take(pd.Series(d1.l).rolling(N_out).min().to_numpy(), ndm - 1)
     lvl_s = take(pd.Series(d1.h).rolling(N_out).max().to_numpy(), ndm - 1)
     R, HOLD = sim_channel(t, d["o"], d["H"], d["L"], d["C"], d["spr5"], drow[ev].astype(np.int64), S, entry, stop,
-                          lvl_b, lvl_s, 250 * 86400)
+                          lvl_b, lvl_s, hours(250 * 24))
     # one position per direction at a time, as the Turtles held one unit per signal
     keep = np.zeros(len(ev), bool); free = {1: -1.0, -1: -1.0}
     for q in range(len(ev)):
@@ -224,20 +233,13 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     t0 = time.time()
-    syms = {}
-    for nm in sorted({*SCANNER, *BASKET}):
-        p = os.path.join(a.data, f"{nm}_M5.csv")
-        if not os.path.exists(p):
-            continue
-        df = load(p, nm); s = Sym(nm, df)
-        for sec in (M5, M15, M30, H1, H2, H4, D1):
-            s.tfs[sec] = TF(df, sec)
-        syms[nm] = s
+    print("profile", PROFILE, describe(), flush=True)
     split = int(pd.Timestamp(a.split).timestamp())
     per = {}
     for nm in SCANNER:
-        if nm in syms:
-            per[nm] = prep(syms[nm], None, None)
+        s = load_sym(a.data, nm)
+        if s is not None:
+            per[nm] = prep(s, None, None); del s
             print("prep", nm, f"{time.time() - t0:.0f}s", flush=True)
 
     # exit grid for the intraday strategies
@@ -278,7 +280,7 @@ def main():
                     continue
                 R, MF, HOLD = sim_rule(d["t"], d["H"], d["L"], d["C"], d["spr5"], d["drow"][D[good]].astype(np.int64), S[good],
                                        entry[good], stop[good], d["buf"][D[good]], a1[good], tp, be, 0.0, tm, ts, tk,
-                                       hrs * 3600, 0.0, 0.0)
+                                       hours(hrs), 0.0, 0.0, H2, H1)
                 Rs.append(R); Ts.append(d["T"][D[good]])
             if not Rs:
                 continue

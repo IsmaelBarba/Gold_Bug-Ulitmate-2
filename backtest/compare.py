@@ -25,14 +25,18 @@ from numba import njit
 
 from .matrix_bt import (BASKET, D1, H1, H2, H4, M5, M15, M30, SCANNER, SWING_BUF_ATR, Sym, TF, LOCK_FRAMES,
                         DOT_FRAMES, XU_FRAMES, PAIR_MIN, CUR_HALF, MAX_SPREAD_RISK, default_spread, load,
-                        lock_dir, matrix_states, meter_frame, ny_window_ok, pip_of, take, xu_dir)
+                        lock_dir, matrix_states, meter_frame, ny_window_ok, pip_of, take, xu_dir,
+                        load_sym, meter_for, slim)
+from .tfprofile import PROFILE, describe, hours, warm_days
 
 HOLD_H1 = 4          # trigger-type methods stay "on" for 4 hours after they fire (so they can line up with others)
 
 
 # ------------------------------------------------------------------------------------------ exits
 @njit(cache=True)
-def sim_all(t, h, l, c, spr5, rows, sides, entries, stops, bufs, horizon, be_r, target_r):
+def sim_all(t, h, l, c, spr5, rows, sides, entries, stops, bufs, horizon, be_r, target_r, ctf=7200):
+    """ctf: the trail candle's timeframe in seconds (H2 in the base profile)."""
+    off = 4 * 86400 if ctf >= 604800 else 0
     n = len(rows)
     R = np.full(n, np.nan); F = np.full(n, np.nan); X = np.zeros(n, dtype=np.int64)
     N = len(t)
@@ -42,7 +46,7 @@ def sim_all(t, h, l, c, spr5, rows, sides, entries, stops, bufs, horizon, be_r, 
         if not (risk > 0):
             continue
         T0 = t[row]; hz = T0 + horizon
-        cand0 = (T0 // 7200) * 7200
+        cand0 = ((T0 - off) // ctf) * ctf + off
         i = row
         while i > 0 and t[i - 1] >= cand0:
             i -= 1
@@ -54,7 +58,7 @@ def sim_all(t, h, l, c, spr5, rows, sides, entries, stops, bufs, horizon, be_r, 
         while k < N and t[k] < hz:
             sp = spr5[k] if side == -1 else 0.0
             hi = h[k] + sp; lo = l[k] + sp
-            cs = (t[k] // 7200) * 7200
+            cs = ((t[k] - off) // ctf) * ctf + off
             if cs != cand:
                 cand = cs; run_lo = 1e300; run_hi = -1e300
             if lo < run_lo:
@@ -250,16 +254,17 @@ def build_states(s: Sym, meter_sc, meter_st, gb_cands):
     ny = T - 7 * 3600
     nyday = ny // 86400; nym = (ny % 86400) // 60
     m15h = m15.h; m15l = m15.l; m15s = m15.s
+    rmin = 2 * M15 // 60          # opening range = the first two decision bars (30 min in the base profile)
     for name, (o_min, end_min) in {"ORB_LDN": (180, 660), "ORB_NY": (570, 900)}.items():
         stt = np.zeros(len(T), dtype=np.int8)
         # range bars: M15 bars whose NY start minute in [o_min, o_min+30)
         bny = m15s - 7 * 3600
         bday = bny // 86400; bmin = (bny % 86400) // 60
-        inr = (bmin >= o_min) & (bmin < o_min + 30)
+        inr = (bmin >= o_min) & (bmin < o_min + rmin)
         rng = pd.DataFrame({"day": bday[inr], "h": m15h[inr], "l": m15l[inr]}).groupby("day").agg(h=("h", "max"), l=("l", "min"), n=("h", "size"))
         rng = rng[rng.n == 2]
         RH = rng.h.reindex(nyday).to_numpy(); RL = rng.l.reindex(nyday).to_numpy()
-        live = (nym >= o_min + 30) & (nym < end_min) & ~np.isnan(RH)
+        live = (nym >= o_min + rmin) & (nym < end_min) & ~np.isnan(RH)
         cur_day = -1; held = 0
         for d in range(len(T)):
             if nyday[d] != cur_day:
@@ -308,7 +313,7 @@ def build_states(s: Sym, meter_sc, meter_st, gb_cands):
     nr7 = (pd.Series(rngd).rolling(7).min().to_numpy() == rngd)
     isnr = take(nr7.astype(float), nd - 1) > 0
     Hd = take(d1.h, nd - 1); Ld = take(d1.l, nd - 1)
-    sday = T // 86400
+    sday = nd                      # one "day" = one bar of the D1 role
     stt = np.zeros(len(T), dtype=np.int8); cur = -1; held = 0
     for d in range(len(T)):
         if sday[d] != cur:
@@ -376,18 +381,8 @@ def main():
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     t0 = time.time()
-    names = sorted({*SCANNER, *BASKET})
-    syms = {}
-    for nm in names:
-        p = os.path.join(a.data, f"{nm}_M5.csv")
-        if not os.path.exists(p):
-            continue
-        df = load(p, nm); s = Sym(nm, df)
-        for sec in (M5, M15, M30, H1, H2, H4, D1):
-            s.tfs[sec] = TF(df, sec)
-        syms[nm] = s
-    all_t = np.unique(np.concatenate([s.tfs[M15].s for s in syms.values()]))
-    msc, mst = meter_frame(syms, all_t)
+    print("profile", PROFILE, describe(), flush=True)
+    msc, mst = meter_for(a.data, SCANNER)
     gb = None
     if a.matrix_candidates:
         cd = pd.read_csv(a.matrix_candidates)
@@ -397,9 +392,9 @@ def main():
     split = int(pd.Timestamp(a.split).timestamp())
     per = {}
     for nm in SCANNER:
-        if nm not in syms:
+        s = load_sym(a.data, nm)
+        if s is None:
             continue
-        s = syms[nm]
         drow, T, P, st = build_states(s, msc, mst, None if gb is None else gb[gb.sym == nm])
         m5 = s.m5; t = m5["time"].to_numpy()
         point = pip_of(nm) / 10 if nm not in ("XAUUSD", "NAS100") else (0.01 if nm == "XAUUSD" else 0.1)
@@ -415,17 +410,20 @@ def main():
         e_s = P; s_s = hi3 + buf + spr
         # warm-up and gaps
         gap_end = t[1:][np.diff(t) > 5 * 86400]
-        okw = T >= t[0] + 20 * 86400
+        wd = int(warm_days(20) * 86400)
+        okw = T >= t[0] + wd
         for ge in gap_end:
-            okw &= ~((T >= ge) & (T < ge + 20 * 86400))
+            okw &= ~((T >= ge) & (T < ge + wd))
         win = ny_window_ok(T) & okw
         Rb, Fb, Xb = sim_all(t, m5["high"].to_numpy(), m5["low"].to_numpy(), m5["close"].to_numpy(), spr5,
-                             drow.astype(np.int64), np.ones(len(drow), dtype=np.int64), e_b, s_b, buf, 72 * 3600, 1.0, 2.0)
+                             drow.astype(np.int64), np.ones(len(drow), dtype=np.int64), e_b, s_b, buf, hours(72), 1.0, 2.0, H2)
         Rs, Fs, Xs = sim_all(t, m5["high"].to_numpy(), m5["low"].to_numpy(), m5["close"].to_numpy(), spr5,
-                             drow.astype(np.int64), -np.ones(len(drow), dtype=np.int64), e_s, s_s, buf, 72 * 3600, 1.0, 2.0)
+                             drow.astype(np.int64), -np.ones(len(drow), dtype=np.int64), e_s, s_s, buf, hours(72), 1.0, 2.0, H2)
+        del s
         sp_ok_b = spr <= MAX_SPREAD_RISK * (e_b - s_b); sp_ok_s = spr <= MAX_SPREAD_RISK * (s_s - e_s)
-        per[nm] = dict(T=T, st=st, win=win, Rb=Rb, Rs=Rs, Fb=Fb, Fs=Fs, Xb=Xb, Xs=Xs, spb=sp_ok_b, sps=sp_ok_s,
-                       costb=spr / (e_b - s_b), costs=spr / (s_s - e_s))
+        f32 = lambda x: np.asarray(x, dtype=np.float32)
+        per[nm] = dict(T=T, st=st, win=win, Rb=Rb, Rs=Rs, Fb=f32(Fb), Fs=f32(Fs), Xb=Xb, Xs=Xs, spb=sp_ok_b, sps=sp_ok_s,
+                       costb=f32(spr / (e_b - s_b)), costs=f32(spr / (s_s - e_s)))
         print(f"{nm}: {len(T)} decisions, {time.time() - t0:.0f}s", flush=True)
 
     def evaluate(combo, collect=False):
@@ -505,7 +503,7 @@ def main():
     H.to_csv(os.path.join(a.out, "matrix_plus.csv"), index=False)
     C.to_csv(os.path.join(a.out, "combos.csv"), index=False)
     pd.concat(trades_out).to_csv(os.path.join(a.out, "single_trades.csv.gz"), index=False, compression="gzip")
-    json.dump(dict(baseline=base, split=a.split, symbols=list(per)), open(os.path.join(a.out, "meta.json"), "w"))
+    json.dump(dict(baseline=base, split=a.split, symbols=list(per), profile=PROFILE, roles=describe()), open(os.path.join(a.out, "meta.json"), "w"))
     print(f"done in {time.time() - t0:.0f}s")
 
 

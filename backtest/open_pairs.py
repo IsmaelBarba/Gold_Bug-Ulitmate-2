@@ -4,7 +4,8 @@ from __future__ import annotations
 import itertools, math, os, sys, time
 import numpy as np, pandas as pd
 from .exits import sim_rule
-from .matrix_bt import D1, H1, H2, H4, M5, M15, M30, SCANNER, Sym, TF, MAX_SPREAD_RISK, load
+from .matrix_bt import D1, H1, H2, H4, M5, M15, M30, SCANNER, Sym, TF, MAX_SPREAD_RISK, load, load_sym
+from .tfprofile import hours
 from .spikes import prep, entries_for
 
 def main():
@@ -18,12 +19,9 @@ def main():
         grid.append((sk, tp, be, tr, hrs))
     rows = []
     for nm in SCANNER:
-        p = os.path.join(data, f"{nm}_M5.csv")
-        if not os.path.exists(p):
+        s = load_sym(data, nm)
+        if s is None:
             continue
-        s = Sym(nm, load(p, nm))
-        for sec in (M5, M15, M30, H1, H2, H4, D1):
-            s.tfs[sec] = TF(s.m5, sec)
         d = prep(s, None, None)
         for trig in ("MATRIX", "DONCH"):
             D, S, NS = entries_for(d, "OPEN", trig)
@@ -37,7 +35,7 @@ def main():
                 risk = S * (entry - stop)
                 good = (risk > 0) & (spr <= MAX_SPREAD_RISK * np.where(risk > 0, risk, np.inf))
                 R, _, _ = sim_rule(d["t"], d["H"], d["L"], d["C"], d["spr5"], d["drow"][D[good]].astype(np.int64), S[good], entry[good], stop[good],
-                                   d["buf"][D[good]], a1[good], tp, be, 0.0, tm, ts, tk, hrs * 3600, 0.0, 0.0)
+                                   d["buf"][D[good]], a1[good], tp, be, 0.0, tm, ts, tk, hours(hrs), 0.0, 0.0, H2, H1)
                 T2 = Tt[good]; ok = ~np.isnan(R); R = R[ok]; T2 = T2[ok]
                 for tag, m in (("IS", T2 < split), ("OOS", T2 >= split)):
                     x = R[m]
