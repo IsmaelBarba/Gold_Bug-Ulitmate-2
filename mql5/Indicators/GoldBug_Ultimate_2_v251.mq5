@@ -3884,7 +3884,7 @@ int BSM_BestPairs(const int top_n,int &idx[],int &side[],double &spread[],const 
 }
 
 input group "B% Currency Strength meter (v2.51, from BStrength_Meter)"
-input GB_BSM_PLACE     InpBSMPlace=BSM_PLACE_AUTO;   // Where: auto (right of the dashboard if it fits, else below), right, below, off
+input GB_BSM_PLACE     InpBSMPlace=BSM_PLACE_AUTO;   // Where: auto (above the Currency Strength column; else right if it fits, else below), right, below, off
 input ENUM_TIMEFRAMES  InpBSMTF1=PERIOD_M15;         // Frame 1
 input int              InpBSMLook1=16;               //    Lookback (slot 4: M15/16)
 input ENUM_SIGNAL_MODE InpBSMMode1=SIGNAL_CLOSED_CANDLE;
@@ -4290,9 +4290,12 @@ void Layout(const bool page_changed=false)
    int cells=symbolwidth+14,xu=cells+SlotCount*cellwidth,state=xu+xuwidth,optx=state+statewidth,last=optx+optw;
    PanelWidth=last+pipwidth+8;int bottom=header+visible*rowheight;
    Rect("BG",0,0,PanelWidth,bottom+footer,Base,clrDimGray);
+   bool bsm_on=(InpBSMPlace!=BSM_PLACE_OFF);
+   bool bsm_stack=(bsm_on && InpBSMPlace==BSM_PLACE_AUTO && sidebar && InpShowCurrencyStrength);
    if(InpShowCurrencyStrength)
-      DrawCurrencyStrength(sidebar?PanelWidth+6:4,sidebar?0:58+optH,strengthColumns,sidebar?164:(PanelWidth-8)/strengthColumns);
-   if(InpBSMPlace!=BSM_PLACE_OFF)
+      DrawCurrencyStrength(sidebar?PanelWidth+6:4,sidebar?(bsm_stack ? BSM_H+6:0):58+optH,strengthColumns,sidebar?164:(PanelWidth-8)/strengthColumns);
+   if(bsm_stack)DrawBStrength(PanelWidth+6,0);
+   else if(bsm_on)
    {
       int rightx=PanelWidth+6+((InpShowCurrencyStrength && sidebar) ? 170:0);
       bool fits=(rightx+BSM_W<=available+8);

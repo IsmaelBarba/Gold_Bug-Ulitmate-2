@@ -14,7 +14,7 @@ enum GB_BSM_PLACE { BSM_PLACE_AUTO=0, BSM_PLACE_RIGHT=1, BSM_PLACE_BELOW=2, BSM_
 
 BSM_BODY = r"""
 input group "B% Currency Strength meter (v2.51, from BStrength_Meter)"
-input GB_BSM_PLACE     InpBSMPlace=BSM_PLACE_AUTO;   // Where: auto (right of the dashboard if it fits, else below), right, below, off
+input GB_BSM_PLACE     InpBSMPlace=BSM_PLACE_AUTO;   // Where: auto (above the Currency Strength column; else right if it fits, else below), right, below, off
 input ENUM_TIMEFRAMES  InpBSMTF1=PERIOD_M15;         // Frame 1
 input int              InpBSMLook1=16;               //    Lookback (slot 4: M15/16)
 input ENUM_SIGNAL_MODE InpBSMMode1=SIGNAL_CLOSED_CANDLE;
@@ -152,9 +152,14 @@ void DrawBStrength(const int x,const int y)
 rep("// ---- v2.51 options bar:", BSM_HEAD + bsm_core + BSM_BODY + "// ---- v2.51 options bar:")
 
 # placement: right of the dashboard (after the FMP sidebar) if it fits, else below it
-rep("      DrawCurrencyStrength(sidebar?PanelWidth+6:4,sidebar?0:58+optH,strengthColumns,sidebar?164:(PanelWidth-8)/strengthColumns);\n",
-    "      DrawCurrencyStrength(sidebar?PanelWidth+6:4,sidebar?0:58+optH,strengthColumns,sidebar?164:(PanelWidth-8)/strengthColumns);\n"
-    "   if(InpBSMPlace!=BSM_PLACE_OFF)\n"
+# v2.51 (Ismae): B% meter stacked ABOVE the FMP meter in the side column; elsewhere right of / below the dashboard
+rep("   if(InpShowCurrencyStrength)\n      DrawCurrencyStrength(sidebar?PanelWidth+6:4,sidebar?0:58+optH,strengthColumns,sidebar?164:(PanelWidth-8)/strengthColumns);\n",
+    "   bool bsm_on=(InpBSMPlace!=BSM_PLACE_OFF);\n"
+    "   bool bsm_stack=(bsm_on && InpBSMPlace==BSM_PLACE_AUTO && sidebar && InpShowCurrencyStrength);\n"
+    "   if(InpShowCurrencyStrength)\n"
+    "      DrawCurrencyStrength(sidebar?PanelWidth+6:4,sidebar?(bsm_stack ? BSM_H+6:0):58+optH,strengthColumns,sidebar?164:(PanelWidth-8)/strengthColumns);\n"
+    "   if(bsm_stack)DrawBStrength(PanelWidth+6,0);\n"
+    "   else if(bsm_on)\n"
     "   {\n"
     "      int rightx=PanelWidth+6+((InpShowCurrencyStrength && sidebar) ? 170:0);\n"
     "      bool fits=(rightx+BSM_W<=available+8);\n"
