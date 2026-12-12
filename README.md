@@ -15,7 +15,7 @@ MT5  ─ GoldBug_Ultimate_2_v240_gbsys (indicator with export built in) ─► g
      ─ GB_Bridge (EA): account, positions, deals, H2 candles   ─► gbsys/account.json  ─┤
      ◄─ GB_Bridge executes gbsys/cmd/*.cmd, answers gbsys/results/*.res ◄───────────┐  │
                                                                                  │  ▼
-                         Python engine (gbsystem) ── adapter ── 11 modules ── dashboard (http://127.0.0.1:8765)
+                         Python engine (gbsystem) ── adapter ── 13 modules ── dashboard (http://127.0.0.1:8765)
 ```
 
 The design keeps changes cheap if the dashboard indicator changes:
@@ -38,6 +38,8 @@ The design keeps changes cheap if the dashboard indicator changes:
 | News monitor | Shows high-impact events and blocks symbols during a blackout window around each event. Sources: a calendar feed, a manual CSV, or skill output | `fxmacrodata-calendar`, `economic-calendar-fetcher`, `market-news-analyst` |
 | Entry timer | Counts down to the next M15 decision and follows your window: Monday 19:00 Chicago to Friday 08:00 New York, with a 14:00–19:00 Chicago pause | `pre-trade-discipline-gate` |
 | Risk manager | Sizes each Ready setup at 1% risk and checks the budget, window, news, spread, open-risk cap, position count and currency exposure | `position-sizer`, `pre-trade-discipline-gate` |
+| Decision aid | For each Preview / Ready setup: spread + commission as a share of the stop, session (London / New York open or not), news ahead and your window. It never picks a side; buttons record whether you take or skip and why. See [docs/DECISION_AID.md](docs/DECISION_AID.md) | `pre-trade-discipline-gate` |
+| Judgement journal | Logs every Ready signal, links your MT5 trades to it (taken, against, skipped, or your own idea) and scores each against the indicator's plan and a coin flip, so you can see where your judgement beats the indicator | `trade-performance-coach`, `signal-postmortem` |
 | Exit planner | Moves the stop to breakeven at 1R and starts trailing at 2R, beyond the last H2 candle. Flags positions without a stop | `exit-manager` |
 | Price alerts | Lets you set your own price alerts, and keeps a feed of all system alerts. Optional webhook and sound | – |
 | Order execution | Has three modes: off, confirm (a Send button on each ticket, the default) and auto. The EA has its own kill switch and lot cap | – |

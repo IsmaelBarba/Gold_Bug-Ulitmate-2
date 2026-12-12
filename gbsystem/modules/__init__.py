@@ -6,8 +6,10 @@ add it to REGISTRY below (and to config `dashboard.layout` to show it).
 from .alerts import AlertsModule
 from .analyst import AnalystModule
 from .budget import BudgetModule
+from .decision_aid import DecisionAidModule
 from .entry_timer import EntryTimerModule
 from .execution import ExecutionModule
+from .judgement import JudgementModule
 from .exit_planner import ExitPlannerModule
 from .news import NewsModule
 from .risk import RiskModule
@@ -19,5 +21,5 @@ from .traders import TradersModule
 # Order matters: later modules read what earlier ones published.
 REGISTRY = [
     ScannerModule, NewsModule, EntryTimerModule, BudgetModule, AnalystModule,
-    RiskModule, ExitPlannerModule, ExecutionModule, AlertsModule, TradersModule, TimeMachineModule, ToolsModule,
+    RiskModule, JudgementModule, DecisionAidModule, ExitPlannerModule, ExecutionModule, AlertsModule, TradersModule, TimeMachineModule, ToolsModule,
 ]

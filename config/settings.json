@@ -41,6 +41,10 @@
         3
       ],
       [
+        "decision_aid",
+        3
+      ],
+      [
         "exit_planner",
         2
       ],
@@ -66,6 +70,10 @@
       ],
       [
         "time_machine",
+        3
+      ],
+      [
+        "judgement",
         3
       ]
     ]
@@ -189,6 +197,52 @@
     },
     "tools": {
       "enabled": true
+    },
+    "decision_aid": {
+      "enabled": true,
+      "_comment": "Shows what the backtests found changes a breakout's result: cost of the stop, session, news ahead. It never picks a side.",
+      "show_states": [
+        2,
+        3
+      ],
+      "cost_good_pct": 5,
+      "cost_bad_pct": 10,
+      "commission_bp": {
+        "fx": 0.7,
+        "metals": 0.7,
+        "indices": 0.0,
+        "crypto": 0.0,
+        "default": 0.0
+      },
+      "_commission_bp": "Round-trip commission in basis points of price. 0.7 = about $7 per lot on a raw-spread account. Set fx to 0 on a spread-only account.",
+      "news_warn_hours": 4,
+      "quick_skip_reasons": [
+        "cost",
+        "news",
+        "chart"
+      ]
+    },
+    "judgement": {
+      "enabled": true,
+      "_comment": "Logs every Ready signal, links your MT5 trades to it (taken / against / skipped) and scores both against the indicator's plan and a coin flip.",
+      "file": "data/judgement_journal.json",
+      "export_file": "data/skills/exports/judgement_journal.csv",
+      "match_window_min": 120,
+      "match_before_min": 5,
+      "dedupe_min": 60,
+      "plan_target_r": 2.0,
+      "plan_hours": 72,
+      "min_trades_for_verdict": 30,
+      "min_trades_for_bucket": 10,
+      "skip_reasons": [
+        "cost",
+        "news",
+        "session",
+        "chart",
+        "away"
+      ],
+      "record_replay": false,
+      "recent_rows": 15
     }
   }
 }
