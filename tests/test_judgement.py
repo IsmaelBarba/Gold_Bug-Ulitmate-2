@@ -51,6 +51,14 @@ class DecisionAidTests(unittest.TestCase):
         far = assess(r, T0, [{"time": T0 + 20 * 3600, "currency": "USD", "title": "NFP"}], {}, None, {})
         self.assertNotIn("news", far["flags"])
 
+    def test_news_spike_warning(self):
+        r = snap().rows[0]
+        ev = [{"time": T0 - 600, "currency": "USD", "title": "Non-Farm Payrolls"}]
+        a = assess(r, T0, [], {}, None, {}, ev)
+        self.assertIn("chase", a["news_text"])
+        self.assertIn("news", a["flags"])
+        self.assertNotIn("chase", assess(r, T0 + 3600, [], {}, None, {}, ev)["news_text"])
+
     def test_panel_never_sends_orders(self):
         m = DecisionAidModule({}, Path("."))
         p = m.update(ctx(T0, snap()))

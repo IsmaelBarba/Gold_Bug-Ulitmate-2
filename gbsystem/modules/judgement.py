@@ -144,7 +144,7 @@ class JudgementModule(Module):
                 continue
             window = timer.get("by_class", {}).get(asset_class(row.symbol))
             facts = assess(row, ctx.now, news.get("events", []), news.get("blocked", {}), window,
-                           ctx.config.get("modules", {}).get("decision_aid", {}))
+                           ctx.config.get("modules", {}).get("decision_aid", {}), news.get("recent", []))
             fill = row.ask if s.side == 1 else row.bid
             risk = abs(fill - s.stop)
             if risk <= 0 or (s.stop - fill) * s.side >= 0:  # stop already through price

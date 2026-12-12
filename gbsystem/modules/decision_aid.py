@@ -80,7 +80,8 @@ def cost_band(pct: float | None, cfg: dict) -> tuple[str, str]:
     return f"> {bad:g}%", "sell"
 
 
-def assess(row, now: float, news_events: list[dict], blocked: dict, window: tuple[bool, str] | None, cfg: dict) -> dict:
+def assess(row, now: float, news_events: list[dict], blocked: dict, window: tuple[bool, str] | None, cfg: dict,
+           recent: list[dict] | None = None) -> dict:
     """The facts for one setup. Pure function so the journal can store them with each signal."""
     s = row.setup
     price = row.mid or s.entry or 0.0
@@ -101,6 +102,12 @@ def assess(row, now: float, news_events: list[dict], blocked: dict, window: tupl
         news_text, news_tone = f"Clear for {news_min // 60}h ({nxt['currency']} {nxt['title']})", "ok"
     else:
         news_text, news_tone = "No high-impact news in the calendar window", "ok"
+    # Following the first 15-30 min move after a US release lost about 0.12R a trade vs the coin flip (2020-26)
+    chase = float(cfg.get("news_chase_min", 30)) * 60
+    spike = next((e for e in reversed(recent or []) if e["currency"] in curs and 0 <= now - e["time"] <= chase), None)
+    if spike:
+        news_text = f"{spike['currency']} {spike['title']} {int((now - spike['time']) / 60)} min ago: don't chase the spike"
+        news_tone = "sell"
     flags = []
     if band_tone != "ok":
         flags.append("cost" if cost_pct is not None else "no stop")
@@ -141,7 +148,7 @@ class DecisionAidModule(Module):
         for r in rows:
             cls = asset_class(r.symbol)
             window = timer.get("by_class", {}).get(cls)
-            a = assess(r, ctx.now, news.get("events", []), news.get("blocked", {}), window, self.cfg)
+            a = assess(r, ctx.now, news.get("events", []), news.get("blocked", {}), window, self.cfg, news.get("recent", []))
             out["by_symbol"][r.symbol] = a
             if not a["flags"]:
                 clean += 1
@@ -169,6 +176,7 @@ class DecisionAidModule(Module):
             {"text": "These do not pick BUY or SELL. In six years of tests nothing from price did. They show what a trade costs and what can jump its stop.", "tone": "muted"},
             {"text": f"Cost of stop: spread + commission. <= {self.cfg.get('cost_good_pct', 5)}% lost about half as much as wider; > {self.cfg.get('cost_bad_pct', 10)}% made every rule lose.", "tone": "muted"},
             {"text": "Session: breaks at the London open (03-05 NY) or New York open (08-10 NY) lost about -0.025R vs -0.055R at other hours.", "tone": "muted"},
+            {"text": "News: chasing the first 15-30 min move after US releases (NFP, CPI, FOMC...) lost about 0.12R a trade vs the coin flip, 2020-26.", "tone": "muted"},
             {"text": "Exit: dropping breakeven for a plain 2R target lost -0.043R vs -0.072R; a 4x H1 ATR stop, 1.5R target and 12 h limit lost least (-0.026R).", "tone": "muted"},
             {"text": "Press Taking it / Skip so the judgement journal knows why. It logs every Ready signal and your trades either way.", "tone": "info"},
         ]

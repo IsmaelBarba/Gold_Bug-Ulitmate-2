@@ -15,7 +15,7 @@ breakout's result:
 |---|---|---|
 | Cost of stop | (spread + commission) / stop distance | You pay it on every trade, win or lose. At 5% or less trades lost about half as much; above 10% every rule lost. |
 | Session | London open (03-05 New York), New York open (08-10 NY), or other | Breaks at the two opens lost about -0.025R against -0.055R at other hours: tighter spreads, real liquidity. |
-| News ahead | Next high-impact release for either currency, from the News monitor | A release can jump the stop, so the loss is no longer capped at 1R. Warns within 4 hours. |
+| News ahead | Next high-impact release for either currency, from the News monitor | A release can jump the stop, so the loss is no longer capped at 1R. Warns within 4 hours. For 30 minutes after a release it says "don't chase the spike": following the first 15-30 min move after US releases (NFP, CPI, PPI, PCE, retail sales, GDP, FOMC) lost about 0.12R a trade against the coin flip in 2020-24 and 2025-26. |
 | Your window | Your own trading hours from the Entry timer | Your rule. |
 | Flags | Which of the above are not clear | "all clear" is cheap, not a prediction. |
 | Your record here | Your average R on signals you took with the same cost band or session, once there are 10 | Your own evidence. |

@@ -220,7 +220,8 @@
         "cost",
         "news",
         "chart"
-      ]
+      ],
+      "news_chase_min": 30
     },
     "judgement": {
       "enabled": true,

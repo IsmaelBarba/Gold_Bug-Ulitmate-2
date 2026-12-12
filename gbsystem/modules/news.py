@@ -97,7 +97,8 @@ class NewsModule(Module):
                     if e["currency"] in exposure_currencies(sym):
                         blocked.setdefault(sym, f"{e['currency']} {e['title']}")
                 ctx.notify(f"News blackout: {e['currency']} {e['title']}", "warn", self.key, f"news:{e['time']}:{e['title']}")
-        ctx.outputs[self.key] = {"blocked": blocked, "events": relevant}
+        ctx.outputs[self.key] = {"blocked": blocked, "events": relevant,
+                                 "recent": [e for e in self.events if e["impact"] in impacts and ctx.now - 3600 <= e["time"] <= ctx.now]}
         rows = []
         for e in relevant[:25]:
             mins = int((e["time"] - ctx.now) / 60)
