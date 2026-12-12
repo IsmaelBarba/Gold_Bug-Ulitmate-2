@@ -149,3 +149,28 @@ def show(o):
         s += (f" | {tag} n={o[tag+'_n']:5d} R={o[tag+'_R']:+.3f}±{o[tag+'_se']:.3f} rand={o.get(tag+'_rand', np.nan):+.3f} "
               f"edge={o.get(tag+'_edge', np.nan):+.3f}±{o.get(tag+'_edge_se', np.nan):.3f}")
     return s
+
+
+def both_sides(st: State, d_idx, sides, dist, horizon_h=72, ends=None, one_at_a_time=True, **kw):
+    """Signal side and its mirror at the same moment with stop distance `dist` (price units, from each fill).
+    Returns trades with r (signal), r_opp, r_rand. kw go to the simulator (target_r, be_r, trail_r, trail_sec)."""
+    s = st.s
+    d_idx = np.asarray(d_idx, np.int64); sides = np.asarray(sides, np.int64); dist = np.asarray(dist, float)
+    if len(d_idx) == 0:
+        return pd.DataFrame()
+    sp = s.spr[s.drow[d_idx]]
+    fill = lambda sd: np.where(sd == 1, s.P[d_idx] + sp, s.P[d_idx])
+    e = s.T[d_idx] + int(horizon_h * 3600) if ends is None else np.asarray(ends, np.int64)
+    bufs = st.buf[d_idx] if kw.get("trail_r", 2.0) < 1e9 else np.zeros(len(d_idx))
+    a = run_trades(s, d_idx, sides, fill(sides) - sides * dist, end_times=e, bufs=bufs, **kw)
+    b = run_trades(s, d_idx, -sides, fill(-sides) + sides * dist, end_times=e, bufs=bufs, **kw)
+    a = a.assign(r_opp=b["r"].to_numpy(), g_opp=b["g"].to_numpy())
+    a["r_rand"] = 0.5 * (a["r"] + a["r_opp"])
+    if one_at_a_time:
+        keep = np.zeros(len(a), bool); busy = {1: -1, -1: -1}
+        for i in range(len(a)):
+            sd = int(sides[i])
+            if a["T"].iat[i] >= busy[sd]:
+                keep[i] = True; busy[sd] = a["xt"].iat[i]
+        a = a[keep]
+    return a
