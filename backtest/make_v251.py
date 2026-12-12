@@ -206,6 +206,8 @@ rep('''   FileWriteString(h, "\\"currency_breakouts\\":{" + cmap + "},");''',
 
 # B% Currency Strength meter (second meter, the FMP one stays)
 exec((root / "backtest/make_v251_bsm.py").read_text(encoding="utf-8"))
+# one dashboard column per switched-on option
+exec((root / "backtest/make_v251_cols.py").read_text(encoding="utf-8"))
 
 dst.write_text(s, encoding="utf-8-sig")
 print("ok", dst, len(s))
