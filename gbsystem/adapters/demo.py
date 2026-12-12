@@ -20,6 +20,22 @@ SYMBOLS = {"EURUSD": (1.0850, 5, 10.0), "GBPUSD": (1.2700, 5, 10.0), "USDJPY": (
            "BTCUSD": (97000.0, 2, 1.0), "ETHUSD": (3600.0, 2, 1.0)}
 
 
+DEMO_BRIEFS = ["Weak breakout", "Trending H4", "Currency map", "Not held yet", "Extended"]
+
+
+def DEMO_OPTIONS(rows):
+    """What GoldBug v2.51 exports: every v2.50 option on (its defaults), with rows held back."""
+    briefs = [r["setup"].get("brief", "") for r in rows if r["setup"]["state"] == 4]
+    names = ["Quality >=0.98", "Order: slow leads", "H4 ranging", "Held 2 bars", "Strongest only",
+             "Cur map >=4", "Map display", "Opp-break alert"]
+    match = {0: "Weak breakout", 1: "Slot order", 3: "Not held yet", 4: "Not the strongest", 5: "Currency map"}
+    out = []
+    for k, n in enumerate(names):
+        count = -1 if k == 6 else 0 if k == 7 else sum(1 for b in briefs if (b.startswith(("Trending ", "Ranging ")) if k == 2 else b == match.get(k)))
+        out.append({"id": k, "name": n, "on": True, "count": count, "tip": ""})
+    return {"preset": "v2.40 gates", "items": out}
+
+
 class DemoAdapter(Adapter):
     name = "demo"
     can_trade = True
@@ -102,11 +118,19 @@ class DemoAdapter(Adapter):
                 "locks": {"directions": [side, side, side if ph % 3 else -side, side, side, -side if ph % 5 == 0 else side],
                           "opportunities": [0, 0, 0, 0, side if state == 3 else 0, 0], "full_opportunity": side if state == 3 else 0,
                           "stage": 2, "bias": side, "ready": True, "full_signal_time": now - 1800},
-                "matrix": {"pct": pct, "color_code": side if state == 3 else 2 * side, "conflict": False}, "error": ""})
+                "matrix": {"pct": pct, "color_code": side if state == 3 else 2 * side, "conflict": False,
+                           "side": side if state >= 2 else 0, "quality": round(self.rng.uniform(-1.5, 3.0), 2) if state >= 2 else None},
+                "error": ""})
+            if state == 4:   # demo: some blocks come from the v2.50 options
+                brief = DEMO_BRIEFS[ph % len(DEMO_BRIEFS)]
+                rows[-1]["setup"]["brief"] = brief
+                rows[-1]["setup"]["reason"] = brief + " | " + rows[-1]["setup"]["reason"]
         snap = Snapshot.from_dict({"schema": "gb.snapshot/1", "profile": "GoldBug + XU (demo)", "server_time": now + 7200,
                                    "local_time": now, "gmt_time": now, "chart_symbol": "EURUSD",
                                    "lock_timeframes": ["D1", "H4", "H1", "M30", "M15", "M5"],
-                                   "settings": {"target_r": 2.0, "breakeven_r": 1.0, "trail_bars": 1, "stop_tf": "H2"}, "rows": rows})
+                                   "settings": {"target_r": 2.0, "breakeven_r": 1.0, "trail_bars": 1, "stop_tf": "H2"},
+                                   "version": "2.51", "currency_breakouts": self._cmap(rows), "options": DEMO_OPTIONS(rows), "bstrength": self._bsm(),
+                                   "rows": rows})
         tick_values = {"XAUUSD": 1.0, "NAS100": 0.1, "US500": 0.1, "US30": 0.1, "BTCUSD": 0.01, "ETHUSD": 0.01}
         specs = {s: SymbolSpec(digits=d, point=10 ** -d, tick_value=tick_values.get(s, pv / 10),
                                tick_size=10 ** -d, vol_min=0.01, vol_step=0.01, vol_max=50, spread_points=8,
@@ -116,6 +140,34 @@ class DemoAdapter(Adapter):
                        trading_allowed=True, magic=240240, server_time=now + 7200, gmt_time=now, stop_tf="H2",
                        positions=list(self.positions), symbols=specs, deals=list(self.deals))
         return snap, acct, ["Demo data: synthetic prices, no broker connected."]
+
+    def _bsm(self):
+        ccys = ["USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"]
+        t = time.time() - self.t0
+        vals = {c: round(80 * math.sin(t / 300 + i * 0.8), 1) for i, c in enumerate(ccys)}
+        order = sorted(ccys, key=lambda c: -vals[c])
+        cur = {c: {"combined": vals[c], "move": 1 if math.cos(t / 300 + i * 0.8) > 0 else -1, "rank": order.index(c) + 1,
+                   "frames": [round(vals[c] * k, 1) for k in (1.2, 0.9, 0.7)]} for i, c in enumerate(ccys)}
+        pairs = [p for p in SYMBOLS if p[:3] in ccys and p[3:6] in ccys]
+        best = []
+        for p in pairs:
+            b, q = cur[p[:3]]["rank"], cur[p[3:6]]["rank"]
+            if b <= 3 and q >= 6:
+                best.append({"pair": p, "side": 1, "spread": vals[p[:3]] - vals[p[3:6]]})
+            elif q <= 3 and b >= 6:
+                best.append({"pair": p, "side": -1, "spread": vals[p[3:6]] - vals[p[:3]]})
+        best.sort(key=lambda x: -x["spread"])
+        return {"frames": ["M15", "H1", "H4"], "top_n": 3, "pairs_found": 28, "currencies": cur, "best": best[:4]}
+
+    @staticmethod
+    def _cmap(rows):
+        m = {c: 0 for c in ("USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD")}
+        for r in rows:
+            b, q, sd = r["symbol"][:3], r["symbol"][3:6], r["matrix"]["side"]
+            if b in m and q in m and sd:
+                m[b] += sd
+                m[q] -= sd
+        return m
 
     def bars(self, symbols):
         out = {}

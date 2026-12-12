@@ -41,6 +41,14 @@
         3
       ],
       [
+        "indicator_options",
+        2
+      ],
+      [
+        "currency_meter",
+        1
+      ],
+      [
         "decision_aid",
         3
       ],
@@ -197,6 +205,14 @@
     },
     "tools": {
       "enabled": true
+    },
+    "currency_meter": {
+      "enabled": true,
+      "_comment": "B% Currency Strength meter (BStrength_Meter) as GoldBug v2.51 reports it. Display only."
+    },
+    "indicator_options": {
+      "enabled": true,
+      "_comment": "Shows the GoldBug v2.50 Matrix options (v2.51 indicator): on/off, rows each one holds back, currency breakout map. Switch them on the chart."
     },
     "decision_aid": {
       "enabled": true,
