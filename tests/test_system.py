@@ -270,3 +270,18 @@ class IndicatorOptionsTests(unittest.TestCase):
         from gbsystem.modules.indicator_options import IndicatorOptionsModule
         ctx = Context(root=ROOT, config={}, adapter=None, snapshot=Snapshot.from_dict(snap_dict()))
         self.assertEqual(IndicatorOptionsModule({}, ROOT).update(ctx)["status"], "warn")
+
+
+class CurrencyMeterTests(unittest.TestCase):
+    def test_meter_panel(self):
+        from gbsystem.modules.base import Context
+        from gbsystem.modules.currency_meter import CurrencyMeterModule
+        d = snap_dict()
+        d["bstrength"] = {"frames": ["M15", "H1", "H4"], "top_n": 1, "pairs_found": 28,
+                          "currencies": {"EUR": {"combined": 40, "move": 1, "rank": 1, "frames": [50, 30, None]},
+                                         "USD": {"combined": -40, "move": -1, "rank": 2, "frames": [-50, -30, -20]}},
+                          "best": [{"pair": "EURUSD", "side": 1, "spread": 80}]}
+        p = CurrencyMeterModule({}, ROOT).update(Context(root=ROOT, config={}, adapter=None, snapshot=Snapshot.from_dict(d)))
+        self.assertIn("strongest EUR, weakest USD", p["summary"])
+        self.assertEqual(p["blocks"][0]["rows"][0]["cells"], ["1", "EUR", "+40 ▲", "+50", "+30", "n/a"])
+        self.assertEqual(p["blocks"][0]["rows"][1]["tone"], "sell")

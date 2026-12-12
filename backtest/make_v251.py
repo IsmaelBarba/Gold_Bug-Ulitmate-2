@@ -2,7 +2,8 @@
 
 v2.51 (Ismae, 2026-12-12): every v2.50 Matrix option switched on by default, and an
 options bar on the chart dashboard that shows each one (on/off, its setting, how many
-rows it is blocking right now) and turns it on or off with a click.
+rows it is blocking right now) and turns it on or off with a click. Also adds Ismae's
+B% Currency Strength meter (mql5/Indicators/BStrength_Meter.mq5) as a second meter.
 
 Run: python backtest/make_v251.py   (paths are relative to the repo root)
 """
@@ -202,6 +203,9 @@ rep('''   FileWriteString(h, "\\"currency_breakouts\\":{" + cmap + "},");''',
               ",\\"tip\\":" + GBJsonStr(OptTip(k)) + "}";
    FileWriteString(h, "\\"options\\":{\\"preset\\":" + GBJsonStr(InpMatrixPreset == PRESET_TESTED ? "best tested" : "v2.40 gates") +
                       ",\\"items\\":[" + opts + "]},");''')
+
+# B% Currency Strength meter (second meter, the FMP one stays)
+exec((root / "backtest/make_v251_bsm.py").read_text(encoding="utf-8"))
 
 dst.write_text(s, encoding="utf-8-sig")
 print("ok", dst, len(s))

@@ -129,7 +129,7 @@ class DemoAdapter(Adapter):
                                    "local_time": now, "gmt_time": now, "chart_symbol": "EURUSD",
                                    "lock_timeframes": ["D1", "H4", "H1", "M30", "M15", "M5"],
                                    "settings": {"target_r": 2.0, "breakeven_r": 1.0, "trail_bars": 1, "stop_tf": "H2"},
-                                   "version": "2.51", "currency_breakouts": self._cmap(rows), "options": DEMO_OPTIONS(rows),
+                                   "version": "2.51", "currency_breakouts": self._cmap(rows), "options": DEMO_OPTIONS(rows), "bstrength": self._bsm(),
                                    "rows": rows})
         tick_values = {"XAUUSD": 1.0, "NAS100": 0.1, "US500": 0.1, "US30": 0.1, "BTCUSD": 0.01, "ETHUSD": 0.01}
         specs = {s: SymbolSpec(digits=d, point=10 ** -d, tick_value=tick_values.get(s, pv / 10),
@@ -140,6 +140,24 @@ class DemoAdapter(Adapter):
                        trading_allowed=True, magic=240240, server_time=now + 7200, gmt_time=now, stop_tf="H2",
                        positions=list(self.positions), symbols=specs, deals=list(self.deals))
         return snap, acct, ["Demo data: synthetic prices, no broker connected."]
+
+    def _bsm(self):
+        ccys = ["USD", "EUR", "GBP", "JPY", "AUD", "NZD", "CAD", "CHF"]
+        t = time.time() - self.t0
+        vals = {c: round(80 * math.sin(t / 300 + i * 0.8), 1) for i, c in enumerate(ccys)}
+        order = sorted(ccys, key=lambda c: -vals[c])
+        cur = {c: {"combined": vals[c], "move": 1 if math.cos(t / 300 + i * 0.8) > 0 else -1, "rank": order.index(c) + 1,
+                   "frames": [round(vals[c] * k, 1) for k in (1.2, 0.9, 0.7)]} for i, c in enumerate(ccys)}
+        pairs = [p for p in SYMBOLS if p[:3] in ccys and p[3:6] in ccys]
+        best = []
+        for p in pairs:
+            b, q = cur[p[:3]]["rank"], cur[p[3:6]]["rank"]
+            if b <= 3 and q >= 6:
+                best.append({"pair": p, "side": 1, "spread": vals[p[:3]] - vals[p[3:6]]})
+            elif q <= 3 and b >= 6:
+                best.append({"pair": p, "side": -1, "spread": vals[p[3:6]] - vals[p[:3]]})
+        best.sort(key=lambda x: -x["spread"])
+        return {"frames": ["M15", "H1", "H4"], "top_n": 3, "pairs_found": 28, "currencies": cur, "best": best[:4]}
 
     @staticmethod
     def _cmap(rows):

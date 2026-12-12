@@ -42,7 +42,11 @@
       ],
       [
         "indicator_options",
-        3
+        2
+      ],
+      [
+        "currency_meter",
+        1
       ],
       [
         "decision_aid",
@@ -201,6 +205,10 @@
     },
     "tools": {
       "enabled": true
+    },
+    "currency_meter": {
+      "enabled": true,
+      "_comment": "B% Currency Strength meter (BStrength_Meter) as GoldBug v2.51 reports it. Display only."
     },
     "indicator_options": {
       "enabled": true,

@@ -3641,6 +3641,383 @@ string StatusLine(color &shade)
    s+=" | "+IntegerToString(ready)+" ready, "+IntegerToString(blocked)+" blocked, "+IntegerToString(near)+" near";
    return s;
 }
+// ===================== B% CURRENCY STRENGTH METER (v2.51, from BStrength_Meter.mq5 v1.00) =====================
+// 28 pairs; pair B% = Matrix box position, currency = average over its 7 pairs (sign flipped as quote).
+// Shown next to the FMP Currency Strength, which is unchanged. Display only: it gates nothing.
+enum GB_BSM_PLACE { BSM_PLACE_AUTO=0, BSM_PLACE_RIGHT=1, BSM_PLACE_BELOW=2, BSM_PLACE_OFF=3 };
+#define BSM_FRAMES 3
+enum BSM_RANK_SOURCE
+{
+   BSM_RANK_COMBINED=-1, // Combined score
+   BSM_RANK_FRAME1=0,    // Frame 1 (M15)
+   BSM_RANK_FRAME2=1,    // Frame 2 (H1)
+   BSM_RANK_FRAME3=2     // Frame 3 (H4)
+};
+
+string BSM_basket[28]={"EURUSD","GBPUSD","AUDUSD","USDJPY","USDCHF","USDCAD",
+ "EURAUD","EURCAD","EURCHF","EURGBP","EURJPY","GBPJPY","GBPCHF",
+ "NZDUSD","AUDCAD","AUDJPY","CHFJPY","AUDNZD","NZDJPY","NZDCAD",
+ "NZDCHF","GBPNZD","EURNZD","GBPCAD","GBPAUD","AUDCHF","CADCHF","CADJPY"};
+string BSM_ccy[8]={"USD","EUR","GBP","JPY","AUD","NZD","CAD","CHF"};
+
+// ---- settings: the host fills these before BSM_Resolve / BSM_Calculate ----
+ENUM_TIMEFRAMES BSM_tf[BSM_FRAMES];
+int    BSM_look[BSM_FRAMES];
+bool   BSM_closed[BSM_FRAMES];
+double BSM_weight[BSM_FRAMES];
+bool   BSM_excludeSignal=true;
+double BSM_clip=200.0;
+int    BSM_minPairs=5;          // a currency needs at least this many of its 7 pairs
+int    BSM_rankFrame=-1;        // -1 = rank by combined score, 0..2 = by that frame
+double BSM_deadband=1.0;        // change smaller than this shows as flat
+string BSM_prefix="",BSM_suffix="",BSM_overrides="";
+
+// ---- state ----
+string   BSM_sym[28];
+int      BSM_b[28],BSM_q[28];
+double   BSM_pct[BSM_FRAMES][28],BSM_pctPrev[BSM_FRAMES][28];
+bool     BSM_pok[BSM_FRAMES][28];
+datetime BSM_ptime[BSM_FRAMES][28];
+double   BSM_str[BSM_FRAMES][8],BSM_strPrev[BSM_FRAMES][8];
+int      BSM_cnt[BSM_FRAMES][8];
+bool     BSM_ok[BSM_FRAMES][8];
+double   BSM_comb[8],BSM_combPrev[8];
+bool     BSM_combOk[8];
+int      BSM_rank[8];           // 1 = strongest, 0 = no reading
+int      BSM_order[8];          // currency indices, strongest first
+int      BSM_valid=0;           // currencies with a reading
+int      BSM_found=0;           // pairs resolved on this broker
+int      BSM_used[BSM_FRAMES];  // pairs used per frame
+datetime BSM_frameTime[BSM_FRAMES];
+
+string BSM_Trim(string s){StringTrimLeft(s);StringTrimRight(s);return s;}
+int BSM_CcyIndex(const string c){for(int i=0;i<8;i++)if(BSM_ccy[i]==c)return i;return -1;}
+bool BSM_IsPair(const string symbol,const string pair)
+{
+   bool custom=false;
+   if(symbol=="" || !SymbolExist(symbol,custom))return false;
+   return SymbolInfoString(symbol,SYMBOL_CURRENCY_BASE)==StringSubstr(pair,0,3)
+       && SymbolInfoString(symbol,SYMBOL_CURRENCY_PROFIT)==StringSubstr(pair,3,3);
+}
+string BSM_Override(const string pair)
+{
+   string e[];int n=StringSplit(BSM_overrides,';',e);
+   for(int i=0;i<n;i++)
+   {
+      int eq=StringFind(e[i],"=");if(eq<0)continue;
+      string k=BSM_Trim(StringSubstr(e[i],0,eq));StringToUpper(k);
+      if(k==pair)return BSM_Trim(StringSubstr(e[i],eq+1));
+   }
+   return "";
+}
+string BSM_Find(const string pair,const string ipre,const string isuf)
+{
+   string s=BSM_Override(pair);
+   if(s!="")return(BSM_IsPair(s,pair) ? s:"");
+   if(BSM_prefix!="" || BSM_suffix!=""){s=BSM_prefix+pair+BSM_suffix;if(BSM_IsPair(s,pair))return s;}
+   if(ipre!="" || isuf!=""){s=ipre+pair+isuf;if(BSM_IsPair(s,pair))return s;}
+   if(BSM_IsPair(pair,pair))return pair;
+   // Any broker name containing the pair code (EURUSD.r, EURUSDm, fx.EURUSD...):
+   // prefer one already in Market Watch, then the shortest name.
+   string best="";int best_score=INT_MAX;int n=SymbolsTotal(false);
+   for(int i=0;i<n;i++)
+   {
+      s=SymbolName(i,false);
+      if(StringFind(s,pair)<0 || !BSM_IsPair(s,pair))continue;
+      int score=StringLen(s)+(SymbolInfoInteger(s,SYMBOL_SELECT)!=0 ? 0:100);
+      if(score<best_score){best_score=score;best=s;}
+   }
+   return best;
+}
+// Finds the 28 broker symbols. The chart symbol's prefix/suffix is tried first.
+int BSM_Resolve(const string chart)
+{
+   string ipre="",isuf="";
+   for(int i=0;i<28;i++)
+   {
+      int at=StringFind(chart,BSM_basket[i]);
+      if(at>=0 && BSM_IsPair(chart,BSM_basket[i])){ipre=StringSubstr(chart,0,at);isuf=StringSubstr(chart,at+6);break;}
+   }
+   BSM_found=0;
+   for(int i=0;i<28;i++)
+   {
+      BSM_b[i]=BSM_CcyIndex(StringSubstr(BSM_basket[i],0,3));
+      BSM_q[i]=BSM_CcyIndex(StringSubstr(BSM_basket[i],3,3));
+      BSM_sym[i]=BSM_Find(BSM_basket[i],ipre,isuf);
+      if(BSM_sym[i]!="" && !SymbolSelect(BSM_sym[i],true))BSM_sym[i]="";
+      if(BSM_sym[i]!="")BSM_found++;
+   }
+   return BSM_found;
+}
+string BSM_Missing()
+{
+   string s="";
+   for(int i=0;i<28;i++)if(BSM_sym[i]=="")s+=(s=="" ? "":",")+BSM_basket[i];
+   return s;
+}
+// Base/quote of a symbol (one of the 28, or any FX symbol made of the 8 currencies).
+bool BSM_PairOf(const string symbol,string &base,string &quote)
+{
+   for(int i=0;i<28;i++)
+      if(BSM_sym[i]!="" && BSM_sym[i]==symbol){base=StringSubstr(BSM_basket[i],0,3);quote=StringSubstr(BSM_basket[i],3,3);return true;}
+   base=SymbolInfoString(symbol,SYMBOL_CURRENCY_BASE);quote=SymbolInfoString(symbol,SYMBOL_CURRENCY_PROFIT);
+   if(BSM_CcyIndex(base)<0 || BSM_CcyIndex(quote)<0 || base==quote)return false;
+   for(int i=0;i<28;i++)if(BSM_basket[i]==base+quote)return true;
+   return false;
+}
+double BSM_Clip(const double v){return MathMax(-BSM_clip,MathMin(BSM_clip,v));}
+// Matrix CalculateBox on bar s of a series array (index 0 = newest).
+bool BSM_BoxPct(const MqlRates &r[],const int s,const int look,double &pct)
+{
+   int start=s+(BSM_excludeSignal ? 1:0);
+   double top=-DBL_MAX,bot=DBL_MAX;
+   for(int i=start;i<start+look;i++){top=MathMax(top,r[i].high);bot=MathMin(bot,r[i].low);}
+   double half=(top-bot)/2.0;
+   if(half<=0.0)return false;
+   pct=BSM_Clip(100.0*(r[s].close-(top+bot)/2.0)/half);
+   return MathIsValidNumber(pct);
+}
+// Open time of the signal bar: LIVE = current bar (shift 0), CLOSED = last closed bar (shift 1).
+datetime BSM_SignalOpen(const ENUM_TIMEFRAMES tf,const bool closed,const datetime now)
+{
+   int p=PeriodSeconds(tf);
+   datetime open=(datetime)((long)now-((long)now%p));
+   return(closed ? open-p:open);
+}
+bool   BSM_ValOk(const int c){return(BSM_rankFrame<0 ? BSM_combOk[c]:BSM_ok[BSM_rankFrame][c]);}
+double BSM_Val(const int c){return(BSM_rankFrame<0 ? BSM_comb[c]:BSM_str[BSM_rankFrame][c]);}
+double BSM_ValPrev(const int c){return(BSM_rankFrame<0 ? BSM_combPrev[c]:BSM_strPrev[BSM_rankFrame][c]);}
+int BSM_Move(const double now_v,const double prev_v){double d=now_v-prev_v;return(d>BSM_deadband ? 1:(d<-BSM_deadband ? -1:0));}
+void BSM_Rank()
+{
+   for(int i=0;i<8;i++)BSM_order[i]=i;
+   for(int i=0;i<8;i++)
+      for(int j=i+1;j<8;j++)
+      {
+         int a=BSM_order[i],b=BSM_order[j];
+         bool oa=BSM_ValOk(a),ob=BSM_ValOk(b);
+         if((!oa && ob) || (oa && ob && BSM_Val(b)>BSM_Val(a))){BSM_order[i]=b;BSM_order[j]=a;}
+      }
+   BSM_valid=0;
+   for(int i=0;i<8;i++){int c=BSM_order[i];BSM_rank[c]=(BSM_ValOk(c) ? ++BSM_valid:0);}
+}
+// Reads all pairs on all frames at time 'now'. force_closed = every frame on its closed candle.
+void BSM_Calculate(const datetime now,const bool force_closed)
+{
+   for(int f=0;f<BSM_FRAMES;f++)
+   {
+      ENUM_TIMEFRAMES tf=BSM_tf[f];int p=PeriodSeconds(tf);
+      int look=MathMax(2,BSM_look[f]);
+      int need=look+(BSM_excludeSignal ? 1:0)+1;   // signal bar + box, one bar deeper for the previous reading
+      datetime ref=BSM_SignalOpen(tf,BSM_closed[f] || force_closed,now);
+      datetime newest=0;
+      for(int i=0;i<28;i++)
+      {
+         BSM_pok[f][i]=false;
+         if(BSM_sym[i]=="")continue;
+         MqlRates r[];ArraySetAsSeries(r,true);
+         if(CopyRates(BSM_sym[i],tf,ref,need,r)<need)continue;   // missing or still loading: pair skipped
+         double a=0,b=0;
+         if(!BSM_BoxPct(r,0,look,a) || !BSM_BoxPct(r,1,look,b))continue;
+         BSM_pct[f][i]=a;BSM_pctPrev[f][i]=b;BSM_ptime[f][i]=r[0].time;BSM_pok[f][i]=true;
+         if(r[0].time>newest)newest=r[0].time;
+      }
+      BSM_frameTime[f]=newest;BSM_used[f]=0;
+      for(int c=0;c<8;c++){BSM_str[f][c]=0;BSM_strPrev[f][c]=0;BSM_cnt[f][c]=0;}
+      for(int i=0;i<28;i++)
+      {
+         if(!BSM_pok[f][i])continue;
+         if(BSM_ptime[f][i]<newest-p){BSM_pok[f][i]=false;continue;}   // stale history: more than one bar behind the basket
+         BSM_used[f]++;
+         int b=BSM_b[i],q=BSM_q[i];
+         BSM_str[f][b]+=BSM_pct[f][i];BSM_strPrev[f][b]+=BSM_pctPrev[f][i];BSM_cnt[f][b]++;
+         BSM_str[f][q]-=BSM_pct[f][i];BSM_strPrev[f][q]-=BSM_pctPrev[f][i];BSM_cnt[f][q]++;
+      }
+      for(int c=0;c<8;c++)
+      {
+         BSM_ok[f][c]=(BSM_cnt[f][c]>=MathMax(1,BSM_minPairs));
+         if(BSM_cnt[f][c]>0){BSM_str[f][c]/=BSM_cnt[f][c];BSM_strPrev[f][c]/=BSM_cnt[f][c];}
+      }
+   }
+   for(int c=0;c<8;c++)
+   {
+      double w=0,s=0,sp=0;bool ok=true;
+      for(int f=0;f<BSM_FRAMES;f++)
+      {
+         if(BSM_weight[f]<=0)continue;
+         if(!BSM_ok[f][c]){ok=false;break;}
+         s+=BSM_weight[f]*BSM_str[f][c];sp+=BSM_weight[f]*BSM_strPrev[f][c];w+=BSM_weight[f];
+      }
+      BSM_combOk[c]=(ok && w>0);
+      BSM_comb[c]=(BSM_combOk[c] ? s/w:0);BSM_combPrev[c]=(BSM_combOk[c] ? sp/w:0);
+   }
+   BSM_Rank();
+}
+// Gate: buy = base in the top N and quote in the bottom N; sell = mirror.
+// Returns 1 pass, 0 fail, -1 no reading.
+int BSM_Gate(const string base,const string quote,const int side,const int top_n)
+{
+   int b=BSM_CcyIndex(base),q=BSM_CcyIndex(quote);
+   if(b<0 || q<0 || side==0 || BSM_rank[b]==0 || BSM_rank[q]==0 || BSM_valid<2*top_n)return -1;
+   int strong=(side>0 ? b:q),weak=(side>0 ? q:b);
+   return(BSM_rank[strong]<=top_n && BSM_rank[weak]>BSM_valid-top_n ? 1:0);
+}
+// Pairs that pass the gate, best spread first. side[]=+1 buy / -1 sell.
+int BSM_BestPairs(const int top_n,int &idx[],int &side[],double &spread[],const int max_n)
+{
+   int n=0;ArrayResize(idx,0);ArrayResize(side,0);ArrayResize(spread,0);
+   for(int i=0;i<28;i++)
+   {
+      if(BSM_sym[i]=="")continue;
+      int sd=0;
+      if(BSM_Gate(BSM_ccy[BSM_b[i]],BSM_ccy[BSM_q[i]],1,top_n)==1)sd=1;
+      else if(BSM_Gate(BSM_ccy[BSM_b[i]],BSM_ccy[BSM_q[i]],-1,top_n)==1)sd=-1;
+      if(sd==0)continue;
+      double sp=sd*(BSM_Val(BSM_b[i])-BSM_Val(BSM_q[i]));
+      int at=n;while(at>0 && spread[at-1]<sp)at--;
+      ArrayResize(idx,n+1);ArrayResize(side,n+1);ArrayResize(spread,n+1);
+      for(int k=n;k>at;k--){idx[k]=idx[k-1];side[k]=side[k-1];spread[k]=spread[k-1];}
+      idx[at]=i;side[at]=sd;spread[at]=sp;n++;
+   }
+   if(n>max_n){n=max_n;ArrayResize(idx,n);ArrayResize(side,n);ArrayResize(spread,n);}
+   return n;
+}
+
+input group "B% Currency Strength meter (v2.51, from BStrength_Meter)"
+input GB_BSM_PLACE     InpBSMPlace=BSM_PLACE_AUTO;   // Where: auto (right of the dashboard if it fits, else below), right, below, off
+input ENUM_TIMEFRAMES  InpBSMTF1=PERIOD_M15;         // Frame 1
+input int              InpBSMLook1=16;               //    Lookback (slot 4: M15/16)
+input ENUM_SIGNAL_MODE InpBSMMode1=SIGNAL_CLOSED_CANDLE;
+input double           InpBSMWeight1=1.0;            //    Weight in the combined score (0 = leave out)
+input ENUM_TIMEFRAMES  InpBSMTF2=PERIOD_H1;          // Frame 2
+input int              InpBSMLook2=16;
+input ENUM_SIGNAL_MODE InpBSMMode2=SIGNAL_LIVE_CANDLE;
+input double           InpBSMWeight2=1.0;
+input ENUM_TIMEFRAMES  InpBSMTF3=PERIOD_H4;          // Frame 3
+input int              InpBSMLook3=2;
+input ENUM_SIGNAL_MODE InpBSMMode3=SIGNAL_LIVE_CANDLE;
+input double           InpBSMWeight3=1.0;
+input bool             InpBSMExcludeSignalBar=true;  // Same as the Matrix
+input double           InpBSMClipPct=200.0;          // Clip each pair's B% at +/- this
+input int              InpBSMMinPairs=5;             // A currency needs at least this many of its 7 pairs
+input BSM_RANK_SOURCE  InpBSMRankBy=BSM_RANK_COMBINED;
+input int              InpBSMTopN=3;                 // Colours / gate line: top N strong, bottom N weak
+input double           InpBSMDeadband=1.0;           // Moves smaller than this show as flat
+input int              InpBSMBestPairs=4;            // Pairs listed under the table
+input double           InpBSMStrongLevel=50.0;       // |value| at or above: strong colour
+input double           InpBSMWeakLevel=15.0;         // |value| below: neutral colour
+input string           InpBSMPrefix="";              // Broker prefix (empty = detect)
+input string           InpBSMSuffix="";              // Broker suffix (empty = detect)
+input string           InpBSMOverrides="";           // e.g. EURUSD=EURUSD.pro;GBPUSD=GBPUSD.pro
+input int              InpBSMRefreshSeconds=2;
+datetime BSMLastCalc=0,BSMLastResolve=0;bool BSMReady=false;
+void BSMConfigure()
+{
+   BSM_tf[0]=InpBSMTF1;BSM_tf[1]=InpBSMTF2;BSM_tf[2]=InpBSMTF3;
+   BSM_look[0]=(int)MathMax(2,InpBSMLook1);BSM_look[1]=(int)MathMax(2,InpBSMLook2);BSM_look[2]=(int)MathMax(2,InpBSMLook3);
+   BSM_closed[0]=(InpBSMMode1==SIGNAL_CLOSED_CANDLE);BSM_closed[1]=(InpBSMMode2==SIGNAL_CLOSED_CANDLE);BSM_closed[2]=(InpBSMMode3==SIGNAL_CLOSED_CANDLE);
+   BSM_weight[0]=MathMax(0,InpBSMWeight1);BSM_weight[1]=MathMax(0,InpBSMWeight2);BSM_weight[2]=MathMax(0,InpBSMWeight3);
+   if(BSM_weight[0]+BSM_weight[1]+BSM_weight[2]<=0){BSM_weight[0]=1;BSM_weight[1]=1;BSM_weight[2]=1;}
+   BSM_excludeSignal=InpBSMExcludeSignalBar;BSM_clip=(InpBSMClipPct>0 ? InpBSMClipPct:200.0);
+   BSM_minPairs=(int)MathMax(1,MathMin(7,InpBSMMinPairs));BSM_rankFrame=(int)InpBSMRankBy;BSM_deadband=InpBSMDeadband;
+   BSM_prefix=InpBSMPrefix;BSM_suffix=InpBSMSuffix;BSM_overrides=InpBSMOverrides;
+   ArrayInitialize(BSM_rank,0);for(int i=0;i<8;i++)BSM_order[i]=i;
+}
+// Called from OnTimer. Returns true when a new reading was made.
+bool BSMUpdate()
+{
+   if(InpBSMPlace==BSM_PLACE_OFF || MQLInfoInteger(MQL_TESTER))return false;
+   if(BSMLastCalc!=0 && TimeLocal()-BSMLastCalc<MathMax(1,InpBSMRefreshSeconds))return false;
+   if(BSMLastResolve==0 || (BSM_found<28 && TimeLocal()-BSMLastResolve>=60))
+   {
+      int n=BSM_Resolve(_Symbol);
+      if(BSMLastResolve==0)PrintFormat("B%% meter: %d of 28 pairs found%s",n,(n<28 ? " | missing: "+BSM_Missing():""));
+      BSMLastResolve=TimeLocal();
+   }
+   datetime now=TimeCurrent();if(now<=0)return false;
+   BSM_Calculate(now,false);BSMLastCalc=TimeLocal();BSMReady=true;return true;
+}
+int BSMTopN(){return (int)MathMax(1,MathMin(4,InpBSMTopN));}
+color BSMColor(const double v)
+{
+   if(v>=InpBSMStrongLevel)return C'0,230,118';if(v>=InpBSMWeakLevel)return C'102,187,106';
+   if(v<=-InpBSMStrongLevel)return C'255,82,82';if(v<=-InpBSMWeakLevel)return C'239,154,154';
+   return C'176,180,190';
+}
+string BSMNum(const bool ok,const double v){return(ok ? StringFormat("%+4d",(int)MathRound(v)):" n/a");}
+string BSMArrow(const int m){return(m>0 ? ShortToString(0x25B2):(m<0 ? ShortToString(0x25BC):ShortToString(0x00B7)));}
+color BSMArrowColor(const int m){return(m>0 ? C'0,230,118':(m<0 ? C'255,82,82':clrGray));}
+#define BSM_W 356
+#define BSM_H 276
+void DrawBStrength(const int x,const int y)
+{
+   int rh=19,top=y+42;
+   Rect("BSM_BG",x,y,BSM_W,BSM_H,Base,clrDimGray);
+   string modes="";
+   for(int f=0;f<BSM_FRAMES;f++)modes+=(f>0 ? " ":"")+TFName(BSM_tf[f])+(BSM_closed[f] ? " C":" L");
+   Text("BSM_TITLE","B% Currency Strength",x+8,y+5,clrWhite,9);
+   Text("BSM_MODES",modes,x+BSM_W-120,y+6,clrSilver,8);
+   string rankName=(BSM_rankFrame<0 ? "combined":TFName(BSM_tf[BSM_rankFrame]));
+   Text("BSM_H1","#  CCY  "+rankName,x+8,y+24,clrSilver,8);
+   for(int f=0;f<BSM_FRAMES;f++)Text("BSM_HF"+IntegerToString(f),TFName(BSM_tf[f]),x+222+f*46,y+24,clrSilver,8);
+   int topn=BSMTopN();
+   for(int i=0;i<8;i++)
+   {
+      int c=BSM_order[i],r=BSM_rank[c],ry=top+i*rh;string id=IntegerToString(i);
+      color bg=RowBase;
+      if(r>0 && r<=topn)bg=C'10,58,34';
+      else if(r>0 && BSM_valid>=2*topn && r>BSM_valid-topn)bg=C'70,16,22';
+      Rect("BSM_ROW"+id,x+4,ry,BSM_W-8,rh-2,bg,bg);
+      bool ok=BSM_ValOk(c);double v=BSM_Val(c);
+      Text("BSM_RK"+id,(r>0 ? IntegerToString(r):"-"),x+8,ry+2,clrSilver,8);
+      Text("BSM_CC"+id,BSM_ccy[c],x+24,ry+2,clrWhite,9);
+      int bx=x+60,bw=90,mid=bx+bw/2;
+      Rect("BSM_TR"+id,bx,ry+5,bw,rh-12,C'45,48,56',C'45,48,56');
+      int len=(ok ? (int)MathRound(MathMin(1.0,MathAbs(v)/100.0)*(bw/2)):0);
+      color fc=(ok ? BSMColor(v):C'45,48,56');
+      Rect("BSM_FL"+id,(v>=0 ? mid:mid-len),ry+5,(int)MathMax(1,len),rh-12,fc,fc);
+      Rect("BSM_MD"+id,mid,ry+3,1,rh-8,clrSilver,clrSilver);
+      Text("BSM_CB"+id,BSMNum(ok,v),x+156,ry+2,(ok ? BSMColor(v):clrGray),9);
+      int mv=(ok ? BSM_Move(v,BSM_ValPrev(c)):0);
+      Text("BSM_CA"+id,(ok ? BSMArrow(mv):" "),x+196,ry+2,BSMArrowColor(mv),8);
+      for(int f=0;f<BSM_FRAMES;f++)
+      {
+         string fid=id+"_"+IntegerToString(f);bool fok=BSM_ok[f][c];double fv=BSM_str[f][c];
+         int fm=(fok ? BSM_Move(fv,BSM_strPrev[f][c]):0);
+         Text("BSM_F"+fid,BSMNum(fok,fv),x+214+f*46,ry+2,(fok ? BSMColor(fv):clrGray),8);
+         Text("BSM_FA"+fid,(fok ? BSMArrow(fm):" "),x+248+f*46,ry+3,BSMArrowColor(fm),7);
+      }
+   }
+   int fy=top+8*rh+4;
+   int idx[],sd[];double sp[];
+   int n=BSM_BestPairs(topn,idx,sd,sp,(int)MathMax(1,InpBSMBestPairs));
+   if(n>0)
+   {
+      int i=idx[0];
+      Text("BSM_BEST","Best: "+(sd[0]>0 ? "BUY ":"SELL ")+BSM_basket[i]+"  "+BSM_ccy[BSM_b[i]]+" "+BSMNum(true,BSM_Val(BSM_b[i]))+" / "+
+           BSM_ccy[BSM_q[i]]+" "+BSMNum(true,BSM_Val(BSM_q[i])),x+8,fy,(sd[0]>0 ? C'0,230,118':C'255,82,82'),8);
+      string more="";for(int k=1;k<n;k++)more+=(k>1 ? "  ":"")+BSM_basket[idx[k]]+(sd[k]>0 ? " buy":" sell");
+      Text("BSM_MORE",(more=="" ? "No other pair passes top/bottom "+IntegerToString(topn):"Also: "+more),x+8,fy+16,clrSilver,8);
+   }
+   else
+   {
+      Text("BSM_BEST",(BSMReady ? "Best: no pair passes top/bottom "+IntegerToString(topn):"Best: waiting for data"),x+8,fy,clrSilver,8);
+      Text("BSM_MORE"," ",x+8,fy+16,clrSilver,8);
+   }
+   string base,quote;
+   if(BSM_PairOf(_Symbol,base,quote))
+   {
+      int gb=BSM_Gate(base,quote,1,topn),gs=BSM_Gate(base,quote,-1,topn);
+      int rb=BSM_rank[BSM_CcyIndex(base)],rq=BSM_rank[BSM_CcyIndex(quote)];
+      Text("BSM_CHART",StringFormat("%s: %s #%d vs %s #%d  BUY %s  SELL %s",_Symbol,base,rb,quote,rq,
+           (gb<0 ? "n/a":(gb==1 ? "pass":"no")),(gs<0 ? "n/a":(gs==1 ? "pass":"no"))),x+8,fy+32,
+           (gb==1 ? C'0,230,118':(gs==1 ? C'255,82,82':clrWhite)),8);
+   }
+   else Text("BSM_CHART",_Symbol+": not one of the 28 pairs",x+8,fy+32,clrSilver,8);
+   bool partial=(BSM_used[0]<28 || BSM_used[1]<28 || BSM_used[2]<28);
+   Text("BSM_DATA",StringFormat("Pairs %d/28  used %s %d  %s %d  %s %d",BSM_found,TFName(BSM_tf[0]),BSM_used[0],
+        TFName(BSM_tf[1]),BSM_used[1],TFName(BSM_tf[2]),BSM_used[2]),x+8,fy+48,(partial ? C'255,183,77':clrSilver),8);
+}
 // ---- v2.51 options bar: each v2.50 option, its setting, rows it blocks now; click to switch ----
 #define OPT_N 8
 string OptBrief(const int k)
@@ -3776,6 +4153,13 @@ void Layout(const bool page_changed=false)
    Rect("BG",0,0,PanelWidth,bottom+footer,Base,clrDimGray);
    if(InpShowCurrencyStrength)
       DrawCurrencyStrength(sidebar?PanelWidth+6:4,sidebar?0:58+optH,strengthColumns,sidebar?164:(PanelWidth-8)/strengthColumns);
+   if(InpBSMPlace!=BSM_PLACE_OFF)
+   {
+      int rightx=PanelWidth+6+((InpShowCurrencyStrength && sidebar) ? 170:0);
+      bool fits=(rightx+BSM_W<=available+8);
+      if(InpBSMPlace==BSM_PLACE_RIGHT || (InpBSMPlace==BSM_PLACE_AUTO && fits))DrawBStrength(rightx,0);
+      else DrawBStrength(4,bottom+footer+6);
+   }
    string method=(InpMethod==DASH_HILO ? "Gann HiLo":(InpMethod==DASH_CFB ? "CFB HiLo":"Supertrend"));
    Text("TITLE","GOLDBUG ULTIMATE 2.51 | "+method,12,7,clrWhite,UiFont+1);
    Button("FILTER",FilterName(),PanelWidth-276,5,112,24,RowBase,clrWhite,(InpUiNearFilter ? "Click to cycle All, Ready, Watching, Open trades, Near (one gate away)":"Click to cycle All, Ready, Watching, Open trades"));
@@ -4124,6 +4508,27 @@ void GBExportAll()
       opts += (k > 0 ? "," : "") + "{\"id\":" + IntegerToString(k) + ",\"name\":" + GBJsonStr(OptName(k)) +
               ",\"on\":" + (OptOn(k) ? "true" : "false") + ",\"count\":" + IntegerToString(OptBlocked(k)) +
               ",\"tip\":" + GBJsonStr(OptTip(k)) + "}";
+   if(BSMReady)
+   {
+      string bs = "";
+      for(int c = 0; c < 8; c++)
+      {
+         string fr = "";
+         for(int f = 0; f < BSM_FRAMES; f++) fr += (f > 0 ? "," : "") + (BSM_ok[f][c] ? DoubleToString(BSM_str[f][c], 1) : "null");
+         bs += (c > 0 ? "," : "") + GBJsonStr(BSM_ccy[c]) + ":{\"combined\":" + (BSM_combOk[c] ? DoubleToString(BSM_comb[c], 1) : "null") +
+               ",\"move\":" + IntegerToString(BSM_combOk[c] ? BSM_Move(BSM_comb[c], BSM_combPrev[c]) : 0) +
+               ",\"rank\":" + IntegerToString(BSM_rank[c]) + ",\"frames\":[" + fr + "]}";
+      }
+      string ftf = "";
+      for(int f = 0; f < BSM_FRAMES; f++) ftf += (f > 0 ? "," : "") + GBJsonStr(TFName(BSM_tf[f]));
+      int bi[], bsd[]; double bsp[];
+      int bn = BSM_BestPairs(BSMTopN(), bi, bsd, bsp, (int)MathMax(1, InpBSMBestPairs));
+      string best = "";
+      for(int k = 0; k < bn; k++) best += (k > 0 ? "," : "") + "{\"pair\":" + GBJsonStr(BSM_basket[bi[k]]) + ",\"side\":" + IntegerToString(bsd[k]) +
+                                          ",\"spread\":" + DoubleToString(bsp[k], 1) + "}";
+      FileWriteString(h, "\"bstrength\":{\"frames\":[" + ftf + "],\"top_n\":" + IntegerToString(BSMTopN()) +
+                         ",\"pairs_found\":" + IntegerToString(BSM_found) + ",\"currencies\":{" + bs + "},\"best\":[" + best + "]},");
+   }
    FileWriteString(h, "\"options\":{\"preset\":" + GBJsonStr(InpMatrixPreset == PRESET_TESTED ? "best tested" : "v2.40 gates") +
                       ",\"items\":[" + opts + "]},");
    FileWriteString(h, "\"rows\":[");
@@ -4352,6 +4757,7 @@ void OnTimer()
    SlowestScanAge=0;for(int i=0;i<RowCount;i++)if(ScanSample[i]>0)SlowestScanAge=MathMax(SlowestScanAge,TimeLocal()-ScanSample[i]);
    // Full repaint every 30 s in case chart objects were removed by hand.
    if(TimeLocal()-LastUiResetAt>=30){UiReset();LastUiResetAt=TimeLocal();dirty=true;}
+   if(BSMUpdate())dirty=true;
    DrawPlan();Snapshot();GBExportAll(); // gbsys export
    if(dirty || InpPulseHighlights || InpUiStatusBar || TimeLocal()-LastLayoutAt>=5)Layout(); // v2.40: status countdown ticks each second
    CycleMs=GetTickCount64()-started;Busy=false;
@@ -4391,7 +4797,7 @@ void OnChartEvent(const int id,const long &lparam,const double &dparam,const str
 }
 int OnInit()
 {
-   ApplyPreset();OptLoad();ArrayInitialize(RowScore,-1e9);ArrayInitialize(RowScoreBar,0);ArrayInitialize(CurMap,0);
+   ApplyPreset();OptLoad();BSMConfigure();ArrayInitialize(RowScore,-1e9);ArrayInitialize(RowScoreBar,0);ArrayInitialize(CurMap,0);
    ArrayInitialize(ScanSample,0);for(int i=0;i<64;i++){cycles[i].bar=0;cycles[i].bias=0;cycles[i].stage=0;}
    ArrayInitialize(SetupSince,0);ArrayInitialize(SetupPrevState,-1);ArrayInitialize(SetupPrevSide,0);
    ArrayInitialize(RowTickMsc,0);ArrayInitialize(RowFullAt,0);UiReset();
