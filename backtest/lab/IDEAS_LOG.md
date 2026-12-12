@@ -34,3 +34,23 @@ Filters that pick wider stops or cheaper moments improve R for the coin flip too
 
 Ideas 2-14 are thirteen different, reasoned ideas in a row without a validated improvement. What is left needs data
 these files do not have: swap rates (carry), an economic calendar (news), real traded volume or order book.
+
+## Round 4-5: new information (Dec 12)
+
+New data, all lined up so nothing is used before it was public:
+- **US news calendar** (`ext/us_calendar.csv`): release times of NFP, CPI, PPI, PCE, retail sales and GDP from the
+  St. Louis Fed's ALFRED vintage dates (08:30 New York), and FOMC decisions (14:00) from federalreserve.gov. 551 events, 2020-2026.
+- **Interest rates** (`ext/rates_monthly.csv`): FRED. Fed funds, ECB deposit rate, 3-month interbank rates for GBP, JPY, CHF,
+  CAD, AUD and NZD, used one month late. Swap modelled as the rate difference minus a 0.75%/year broker markup.
+- **COT positioning** (`ext/cot_net.csv`): CFTC legacy futures report, large speculators' net position as a share of open
+  interest, for the 7 currency futures, gold and the dollar index. Used from the Monday after each report, as a 52-week z-score.
+- **Related markets**: Yahoo daily US 10-year yield, dollar index, VIX, from the day before.
+
+| # | Idea (why it could work) | Result | Verdict |
+|---|---|---|---|
+| 15 | Matrix breakouts timed around US news (news moves are real information) | Within 2 h before: edge -0.074 IS / +0.160 OOS. 0-60 min after: -0.040 / +0.021. 1-4 h after: -0.018 / +0.135. Away from news: -0.014 / -0.014. Signs flip. | Fail. |
+| 15b | Follow the first 15-30 min news move (post-news drift) | Edge -0.080 / -0.093 (+15 min), -0.083 / -0.093 (+30 min): following the news move loses about 0.12R per trade in both periods. | Fail, and the opposite is worth testing (16b). |
+| 16 | Carry: Matrix breakouts in the high-yield direction, or simply holding the high-yielder each week, swap included | With your exits: edge -0.028 / -0.007. With 3 D1 ATR stops and 10 days: +0.008 / +0.002. Weekly carry hold: +0.005 / +0.007, R -0.04 / -0.05. Swap gains are too small against daily-ATR risk, and carry pairs did not trend. | Fail. |
+| 16b | Fade the first 30-min move after US news (stop 1.5 H1 ATR, 4 h): thin liquidity overshoots and partly reverses | USD pairs + gold + Nasdaq: R +0.060 IS (2,150 trades) / +0.084 OOS (1,043), edge +0.081 / +0.110. Holds across nearby settings (delay 15-30 min, threshold 0.2-0.5 ATR, stop 1-2 ATR, horizon 2-8 h); fades out at 60 min delay. 5 of 7 event types positive both periods (CPI, NFP, PCE, PPI, GDP); FOMC flat, retail sales negative. But one news release moves all USD pairs together: counted per event, R is +0.025 ± 0.047 IS (365 events) and +0.070 ± 0.080 OOS (129 events), edge +0.058 ± 0.042 / +0.111 ± 0.068: about 1.5 standard errors in each period. | Strongest lead so far. Not proven: too few independent events. |
+| 17 | COT positioning: trade with or against the crowd, or fade crowded positions weekly | Matrix with crowd: edge -0.031 / -0.010; against: +0.003 / -0.017. Weekly fade of |z| ≥ 1.5: +0.023 / +0.007, R -0.017 / -0.041. | Fail. |
+| 18 | Related markets: yesterday's US 10-year yield move, 5-day dollar trend, VIX level | 10y agree: -0.082 / -0.040; 10y against: -0.015 / +0.100; dollar trend agree: -0.031 / +0.064; against: -0.031 / -0.049; VIX > 20: -0.027 / +0.014; VIX < 15: -0.031 / -0.063. Signs flip between periods. | Fail. |
