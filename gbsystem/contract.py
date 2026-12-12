@@ -138,6 +138,8 @@ class Row:
     matrix_pct: Optional[list[Optional[float]]] = None
     color_code: int = 0
     conflict: bool = False
+    matrix_side: int = 0               # v2.50: Matrix side now (3 of 4 at +/-99), 0 = none
+    quality: Optional[float] = None    # v2.50: breakout quality score of the last evaluated setup
     error: str = ""
 
     @property
@@ -190,7 +192,8 @@ class Snapshot:
                 full_opportunity=int(locks.get("full_opportunity", 0)), stage=int(locks.get("stage", 0)),
                 bias=int(locks.get("bias", 0)), ready=bool(locks.get("ready", False)),
                 matrix_pct=matrix.get("pct"), color_code=int(matrix.get("color_code", 0) or 0),
-                conflict=bool(matrix.get("conflict", False)), error=r.get("error", "")))
+                conflict=bool(matrix.get("conflict", False)), matrix_side=int(matrix.get("side", 0) or 0),
+                quality=matrix.get("quality"), error=r.get("error", "")))
         return cls(profile=d.get("profile", ""), server_time=int(d.get("server_time", 0)),
                    local_time=int(d.get("local_time", 0)), gmt_time=int(d.get("gmt_time", 0)),
                    chart_symbol=d.get("chart_symbol", ""), lock_timeframes=list(d.get("lock_timeframes", [])),
