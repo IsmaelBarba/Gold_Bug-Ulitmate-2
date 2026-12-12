@@ -41,6 +41,10 @@
         3
       ],
       [
+        "indicator_options",
+        3
+      ],
+      [
         "decision_aid",
         3
       ],
@@ -197,6 +201,10 @@
     },
     "tools": {
       "enabled": true
+    },
+    "indicator_options": {
+      "enabled": true,
+      "_comment": "Shows the GoldBug v2.50 Matrix options (v2.51 indicator): on/off, rows each one holds back, currency breakout map. Switch them on the chart."
     },
     "decision_aid": {
       "enabled": true,

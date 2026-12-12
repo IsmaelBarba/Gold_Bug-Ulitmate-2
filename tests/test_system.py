@@ -244,3 +244,29 @@ class CliTests(unittest.TestCase):
                 self.assertIn("yes send it", log)
             finally:
                 cli.ROOT, cli.make_engine = old_root, old_make
+
+
+class IndicatorOptionsTests(unittest.TestCase):
+    def test_options_panel(self):
+        from gbsystem.modules.base import Context
+        from gbsystem.modules.indicator_options import IndicatorOptionsModule
+        d = snap_dict(state=4)
+        d["rows"][0]["setup"]["brief"] = "Trending H4"
+        d["rows"][0]["matrix"]["quality"] = 1.2
+        d["version"] = "2.51"
+        d["currency_breakouts"] = {"EUR": 3, "USD": -2}
+        d["options"] = {"preset": "v2.40 gates", "items": [
+            {"id": 0, "name": "Quality >=0.98", "on": True, "count": 0},
+            {"id": 2, "name": "H4 ranging", "on": True, "count": 1},
+            {"id": 6, "name": "Map display", "on": False, "count": -1}]}
+        ctx = Context(root=ROOT, config={}, adapter=None, snapshot=Snapshot.from_dict(d))
+        p = IndicatorOptionsModule({}, ROOT).update(ctx)
+        self.assertIn("2 of 3 on", p["summary"])
+        self.assertEqual(p["blocks"][1]["rows"][0]["cells"][2], "H4 ranging")
+        self.assertEqual(p["blocks"][0]["rows"][1]["cells"][2], "blocking 1")
+
+    def test_old_indicator(self):
+        from gbsystem.modules.base import Context
+        from gbsystem.modules.indicator_options import IndicatorOptionsModule
+        ctx = Context(root=ROOT, config={}, adapter=None, snapshot=Snapshot.from_dict(snap_dict()))
+        self.assertEqual(IndicatorOptionsModule({}, ROOT).update(ctx)["status"], "warn")

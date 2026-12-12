@@ -11,6 +11,7 @@ from .entry_timer import EntryTimerModule
 from .execution import ExecutionModule
 from .judgement import JudgementModule
 from .exit_planner import ExitPlannerModule
+from .indicator_options import IndicatorOptionsModule
 from .news import NewsModule
 from .risk import RiskModule
 from .scanner import ScannerModule
@@ -20,6 +21,6 @@ from .traders import TradersModule
 
 # Order matters: later modules read what earlier ones published.
 REGISTRY = [
-    ScannerModule, NewsModule, EntryTimerModule, BudgetModule, AnalystModule,
+    ScannerModule, IndicatorOptionsModule, NewsModule, EntryTimerModule, BudgetModule, AnalystModule,
     RiskModule, JudgementModule, DecisionAidModule, ExitPlannerModule, ExecutionModule, AlertsModule, TradersModule, TimeMachineModule, ToolsModule,
 ]
